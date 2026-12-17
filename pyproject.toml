@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pocketdesk"
+version = "2.4.1"
+description = "PocketDesk 隨身桌面：用手機或瀏覽器看、控制 Windows 電腦，也能在電腦上看、控制手機"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "PocketDesk contributors" }]
+requires-python = ">=3.11"
+dependencies = [
+    "aiohttp>=3.9",
+    "aiortc>=1.9",
+    "av>=12.0",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.8",
+    "mss>=9.0",
+    "dxcam>=0.0.5; sys_platform == 'win32'",
+    "cryptography>=42.0",
+    "paho-mqtt>=2.1",
+    "qrcode>=7.4",
+    "pillow>=10.0",
+    "pystray>=0.19",
+    "soundcard>=0.4.5; sys_platform == 'win32'",
+]
+keywords = ["remote desktop", "screen sharing", "webrtc", "android"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Win32 (MS Windows)",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Natural Language :: Chinese (Traditional)",
+    "Topic :: Desktop Environment",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pyinstaller>=6.0",
+]
+
+[project.scripts]
+pocketdesk = "pocketdesk.app:main"
+
+[tool.setuptools]
+packages = ["pocketdesk"]
+
+[tool.setuptools.package-data]
+pocketdesk = ["web/*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

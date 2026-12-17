@@ -1,0 +1,5 @@
+# 開發 / 測試 / 打包用
+-r requirements.txt
+pytest>=8.0
+pytest-asyncio>=0.23
+pyinstaller>=6.0

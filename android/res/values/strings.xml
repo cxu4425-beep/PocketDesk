@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PocketDesk 隨身桌面</string>
+    <string name="acc_label">PocketDesk（讓電腦控制手機）</string>
+    <string name="acc_desc">讓電腦可以點擊、滑動、按返回鍵和輸入文字來控制這支手機。只有在你從 App 主動分享手機畫面時才會用到。</string>
+</resources>

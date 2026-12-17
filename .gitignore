@@ -1,0 +1,28 @@
+# 建置產物
+dist/
+build/
+android/build/
+*.part
+
+# PyInstaller 自動產生的 spec（packaging/pocketdesk.spec 是手寫的，要保留）
+*.spec
+!packaging/pocketdesk.spec
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+
+# 本機設定與秘密（含配對碼、存取金鑰）
+config.json
+*.keystore
+logs/
+
+# 編輯器 / 系統
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

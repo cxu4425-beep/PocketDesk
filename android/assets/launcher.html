@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'unsafe-inline'; img-src data:; media-src blob: mediastream:; connect-src https://ntfy.sh wss://broker.emqx.io:8084">
+<title>PocketDesk 隨身桌面</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d0d0f; --card: #1c1c20; --card2: #26262c; --text: #f2f2f2; --muted: #9a9aa2;
+          --accent: #2f7cf6; --ok: #34c759; --warn: #ff9f0a; --bad: #ff453a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
+               font: 16px -apple-system, "Segoe UI", "Noto Sans TC", sans-serif; }
+  body { display: flex; justify-content: center; padding: 24px 16px;
+         padding-top: calc(24px + env(safe-area-inset-top)); padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+  .panel { width: 100%; max-width: 420px; display: none; flex-direction: column; gap: 14px; }
+  .panel.show { display: flex; }
+  .center { margin: auto 0; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p { margin: 0; color: var(--muted); line-height: 1.6; font-size: 14px; }
+  label { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+  input, select { width: 100%; padding: 12px 14px; font-size: 17px; border-radius: 12px; border: 1px solid #333;
+                  background: var(--card); color: var(--text); }
+  input.code { font-size: 20px; letter-spacing: 2px; text-align: center; text-transform: uppercase;
+               font-family: ui-monospace, Consolas, monospace; }
+  input:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .check { flex-direction: row; align-items: center; gap: 10px; color: var(--text); font-size: 16px; }
+  .check input { width: 22px; height: 22px; }
+  button { width: 100%; padding: 14px; border: 0; border-radius: 12px; font-size: 16px;
+           background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+  button.green { background: #34a853; color: #fff; font-weight: 600; }
+  button.danger { background: #5a1d1d; }
+  button:active { opacity: .7; }
+  .row2 { display: flex; gap: 10px; } .row2 > * { flex: 1; }
+  .err { color: var(--bad); font-size: 14px; min-height: 1em; }
+  .sub { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: -4px; }
+  .note { color: var(--warn); font-size: 14px; }
+  .spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #333; border-top-color: var(--accent);
+             animation: spin 1s linear infinite; align-self: center; margin: 10px 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+  .steps li { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--muted); }
+  .steps li .dot { width: 10px; height: 10px; border-radius: 50%; background: #444; flex: none; }
+  .steps li.run .dot { background: var(--accent); }
+  .steps li.ok { color: var(--text); } .steps li.ok .dot { background: var(--ok); }
+  .steps li.fail .dot { background: var(--bad); }
+  video { width: 100%; border-radius: 12px; background: #000; aspect-ratio: 1; object-fit: cover; }
+  .card { background: var(--card); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .card .row { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #666; flex: none; }
+  .dot.ok { background: var(--ok); } .dot.run { background: var(--warn); }
+  .pcs { display: flex; flex-direction: column; gap: 10px; }
+  .pc { display: flex; align-items: stretch; background: var(--card); border-radius: 12px; overflow: hidden; }
+  .pc .main { flex: 1; text-align: left; background: transparent; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+  .pc .name { font-size: 17px; font-weight: 600; }
+  .pc .meta { font-size: 13px; color: var(--muted); }
+  .pc .more { width: 56px; flex: none; background: var(--card2); font-size: 20px; border-radius: 0; }
+  .code-txt { font-family: ui-monospace, Consolas, monospace; letter-spacing: 1px; color: var(--text); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .top button { width: auto; padding: 10px 14px; font-size: 15px; }
+  /* 無障礙 (電腦控制) 被關掉的提示卡 */
+  .modal { position: fixed; inset: 0; z-index: 10; display: none; justify-content: center; align-items: flex-end;
+           background: rgba(0, 0, 0, .7); padding: 16px; padding-top: calc(16px + env(safe-area-inset-top));
+           padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .modal.show { display: flex; }
+  .modal [hidden] { display: none !important; }
+  .sheet { width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; background: var(--bg); border: 1px solid #333;
+           border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .sheet ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<!-- 電腦清單 -->
+<section class="panel" id="listPanel">
+  <div class="top"><h1 id="listTitle"></h1><button id="settingsBtn"></button></div>
+  <p class="note" id="listNote" hidden></p>
+  <div class="pcs" id="pcList"></div>
+  <button class="primary" id="addBtn"></button>
+  <button id="exitBtn"></button>
+</section>
+
+<!-- 新增電腦 -->
+<section class="panel center" id="addPanel">
+  <h1 id="addTitle"></h1>
+  <p id="addHelp"></p>
+  <p class="note" id="addNote" hidden></p>
+  <label><span id="codeLabel"></span>
+    <input id="codeInput" class="code" maxlength="40" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false">
+  </label>
+  <label><span id="nameLabel"></span>
+    <input id="nameInput" maxlength="64" autocomplete="off">
+  </label>
+  <div class="err" id="addErr"></div>
+  <button class="primary" id="addOkBtn"></button>
+  <button id="scanBtn" hidden></button>
+  <button id="addCancelBtn"></button>
+</section>
+
+<!-- 掃描 QR Code -->
+<section class="panel center" id="scanPanel">
+  <h1 id="scanTitle"></h1>
+  <video id="scanVideo" playsinline muted></video>
+  <button id="scanCancel"></button>
+</section>
+
+<!-- 由 pocketdesk:// 連結新增：先確認 -->
+<section class="panel center" id="confirmPanel">
+  <h1 id="confirmTitle"></h1>
+  <p id="confirmMsg"></p>
+  <div class="card"><span class="code-txt" id="confirmCode"></span></div>
+  <button class="primary" id="confirmOk"></button>
+  <button id="confirmCancel"></button>
+</section>
+
+<!-- 重新命名 / 刪除 -->
+<section class="panel center" id="editPanel">
+  <h1 id="editTitle"></h1>
+  <label><span id="editNameLabel"></span><input id="editName" maxlength="64" autocomplete="off"></label>
+  <p><span id="editCodeLabel"></span> <span class="code-txt" id="editCode"></span></p>
+  <button class="primary" id="editSave"></button>
+  <button class="danger" id="editDelete"></button>
+  <button id="editCancel"></button>
+</section>
+
+<!-- 尋找電腦中 -->
+<section class="panel center" id="findPanel">
+  <h1 id="findTitle"></h1>
+  <p id="findPc"></p>
+  <div class="spinner"></div>
+  <ul class="steps">
+    <li id="stLookup"><span class="dot"></span><span id="stLookupTxt"></span></li>
+    <li id="stLan"><span class="dot"></span><span id="stLanTxt"></span></li>
+    <li id="stNet"><span class="dot"></span><span id="stNetTxt"></span></li>
+  </ul>
+  <button id="findCancel"></button>
+</section>
+
+<!-- 單台電腦的選單 / 錯誤訊息 -->
+<section class="panel center" id="menuPanel">
+  <h1 id="menuTitle"></h1>
+  <p id="menuMsg"></p>
+  <button class="primary" id="viewBtn"></button>
+  <button class="green" id="shareBtn"></button>
+  <button id="backListBtn"></button>
+</section>
+
+<!-- 分享手機畫面 -->
+<section class="panel center" id="sharePanel">
+  <h1 id="shareTitle"></h1>
+  <div class="card">
+    <div class="row"><span class="dot" id="shareDot"></span><b id="shareStatus"></b></div>
+    <p id="shareVia"></p>
+  </div>
+  <div class="card" id="ctrlCard">
+    <b id="ctrlTitle"></b>
+    <p id="ctrlText"></p>
+    <button id="ctrlBtn"></button>
+  </div>
+  <p id="shareHelp"></p>
+  <button class="danger" id="stopShareBtn"></button>
+  <button id="viewPcBtn"></button>
+  <button id="shareListBtn"></button>
+</section>
+
+<!-- 設定 -->
+<section class="panel center" id="settingsPanel">
+  <h1 id="setTitle"></h1>
+  <label><span id="setModeLabel"></span>
+    <select id="setMode"><option value="pad" id="optPad"></option><option value="direct" id="optDirect"></option></select>
+  </label>
+  <label><span id="setSensLabel"></span>
+    <select id="setSens"></select>
+  </label>
+  <label class="check"><input type="checkbox" id="setKeepOn"><span id="setKeepOnLabel"></span></label>
+  <label class="check"><input type="checkbox" id="setAudio"><span id="setAudioLabel"></span></label>
+  <div class="sub" id="setAudioNote"></div>
+  <div class="err" id="setErr"></div>
+  <button class="primary" id="setSave"></button>
+  <button id="setCancel"></button>
+  <p id="aboutTxt" style="font-size:12px"></p>
+</section>
+
+<!-- 無障礙 (電腦控制) 被關掉的提示卡：App 開啟時 / 開始分享時 -->
+<div class="modal" id="a11yModal" role="dialog" aria-modal="true" aria-labelledby="a11yTitle">
+  <div class="sheet">
+    <h1 id="a11yTitle"></h1>
+    <p id="a11yMsg"></p>
+    <button class="primary" id="a11yOpenBtn"></button>
+    <div class="card" id="a11yRestricted" hidden>
+      <b id="a11yRestrictedTitle"></b>
+      <p id="a11yRestrictedTxt"></p>
+      <button id="a11yAppInfoBtn"></button>
+    </div>
+    <div class="card" id="a11yMi" hidden>
+      <b id="a11yMiTitle"></b>
+      <p id="a11yMiTxt"></p>
+      <button id="a11yAutoBtn"></button>
+      <button id="a11yBatBtn"></button>
+      <ol>
+        <li id="a11yMiLock"></li>
+        <li id="a11yMiClear"></li>
+      </ol>
+    </div>
+    <div class="row2"><button id="a11yLaterBtn"></button><button id="a11yNeverBtn"></button></div>
+  </div>
+</div>
+
+<script src="mqtt-lite.js"></script>
+<script>
+'use strict';
+// ---------------------------------------------------------------- 字串 (集中，方便翻譯)
+const T = {
+  appName: 'PocketDesk 隨身桌面',
+  listTitle: '我的電腦',
+  settings: '⚙ 設定',
+  add: '＋ 新增電腦',
+  exit: '離開 App',
+  neverConnected: '尚未連線',
+  routeLan: '區網直連',
+  routeNet: '外網 (Cloudflare 通道)',
+  routeP2p: '外網 (WebRTC)',
+  lastUsed: (route, when) => '上次：' + route + ' · ' + when,
+  justNow: '剛剛', minutesAgo: n => n + ' 分鐘前', hoursAgo: n => n + ' 小時前', daysAgo: n => n + ' 天前',
+  v1Notice: 'App 已更新到 v2，配對方式改變了。請在電腦上開啟新版 PocketDesk，重新輸入配對碼。',
+  addTitle: '新增電腦',
+  addHelp: '在電腦上開啟 PocketDesk 控制台，會看到 16 個字的配對碼與 QR Code。',
+  codeLabel: '配對碼',
+  nameLabel: '名稱 (可不填)',
+  namePlaceholder: '例如：辦公室電腦',
+  addOk: '新增並連線',
+  scan: '📷 掃描 QR Code',
+  cancel: '取消',
+  badCode: '配對碼應該是 16 個英數字 (不含 I、O、0、1)',
+  scanTitle: '掃描 QR Code',
+  scanFail: '無法使用相機掃描，請直接輸入配對碼',
+  scanNotOurs: '這不是 PocketDesk 的配對 QR Code',
+  confirmTitle: '新增電腦？',
+  confirmMsg: name => '要新增電腦「' + name + '」嗎？只有在你自己正在配對這台電腦時才按「新增」。',
+  confirmOk: '新增並連線',
+  badLink: '配對連結無效',
+  editTitle: '編輯電腦',
+  editNameLabel: '名稱',
+  editCodeLabel: '配對碼：',
+  save: '儲存',
+  del: '刪除這台電腦',
+  delConfirm: name => '確定要刪除「' + name + '」？之後要重新輸入配對碼才能連線。',
+  findTitle: '正在連線…',
+  findShare: '準備分享手機畫面…',
+  findRetry: '連線中斷，重新尋找電腦…',
+  findTunnel: '改用 Cloudflare 通道…',
+  stRemote: '改用外網直連 (WebRTC)…',
+  stLookup: '取得電腦位置',
+  stLan: '嘗試區網 (同一個 Wi-Fi)',
+  stNet: '嘗試外網 (行動網路)',
+  found: '已找到電腦，開啟畫面中…',
+  menu: '選單',
+  view: '🖥 看電腦畫面',
+  share: '📱 分享手機畫面給電腦',
+  backList: '回到電腦清單',
+  errInvalidCode: ['配對碼無效', '這台電腦的配對碼格式不正確，請刪除後重新新增。'],
+  errNtfy: ['找不到電腦', '無法取得電腦位置。請確認手機有連上網路，稍後再試。'],
+  errNoPayload: ['找不到電腦', '請確認電腦上的 PocketDesk 有開著、而且電腦有連上網路。如果電腦剛重設過配對碼，請刪除這台電腦後重新新增。'],
+  errNoRoute: ['連不上電腦', '電腦有開著，但目前連不到。請檢查手機網路後重試。'],
+  errNoTunnel: ['連不上電腦', '電腦沒有開外網通道 (或還沒準備好)。在同一個 Wi-Fi 下才能連，或稍等一下再試。'],
+  errPin: ['無法連線', '安全檢查沒有通過，已停止連線。'],
+  errCert: ['憑證不符', '電腦的安全憑證和配對資訊不一致，為了安全已停止連線。如果電腦剛重灌或重設過，請刪除這台電腦後重新配對。'],
+  errKey: ['金鑰錯誤', '電腦拒絕了這次連線，可能已經重設配對碼。請刪除這台電腦後重新配對。'],
+  errKicked: ['已被中斷連線', '電腦端中斷了這次連線。需要時可以再連一次。'],
+  errLoop: ['連線一直中斷', '電腦可能已關閉、程式被關掉，或網路不穩定。'],
+  errShare: ['無法分享', '分享手機畫面的連線資訊不正確，請重新連線一次。'],
+  errSharing: '手機畫面正在分享中。要分享給另一台電腦，請先按「停止分享」。',
+  notInApp: ['請使用 App', '這個頁面只能在 PocketDesk App 裡使用。'],
+  shareTitle: '分享手機畫面',
+  shareVia: route => '連線方式：經由' + route,
+  ctrlTitle: '允許電腦控制這支手機',
+  ctrlOn: '✅ 已開啟：電腦可以用滑鼠點擊、滑動、打字。',
+  ctrlOff: '目前電腦只能看。要讓電腦控制，請到「無障礙」設定裡開啟「PocketDesk（讓電腦控制手機）」。',
+  ctrlBtn: '前往設定開啟',
+  ctrlStuck: '系統設定顯示已開啟，但控制服務沒有在執行。請到設定裡把它關掉再重新開啟。',
+  a11yTitleOff: '電腦控制功能被關掉了',
+  a11yMsgOff: '系統把「PocketDesk（讓電腦控制手機）」關掉了，常見原因是 App 被從「最近使用」滑掉或被省電功能清掉。目前電腦只能看、不能操作，要控制請重新開啟。',
+  a11yTitleShare: '要讓電腦控制這支手機嗎？',
+  a11yMsgShare: '電腦已經可以看手機畫面。要讓電腦用滑鼠點擊、滑動、打字，請到「無障礙」開啟「PocketDesk（讓電腦控制手機）」。',
+  a11yTitleStuck: '控制服務沒有在執行',
+  a11yOpen: '前往開啟控制權限',
+  a11yRestrictedTitle: 'Android 13 以上：開關是灰色、按不下去？',
+  a11yRestrictedTxt: '自行安裝 (非商店) 的 App 會被系統限制。請開啟「App 資訊」→ 右上角「⋮」→「允許受限制的設定」，再回來開啟控制權限。',
+  a11yAppInfo: '開啟 App 資訊',
+  a11yMiTitle: '小米 / HyperOS：避免再被關掉',
+  a11yMiTxt: '小米手機清理 App 時會連帶關掉控制權限。完成下面設定可以大幅減少：',
+  a11yAuto: '① 自啟動：開啟 PocketDesk',
+  a11yBat: '② 省電策略：選「無限制」',
+  a11yMiLock: '③ 鎖定在最近使用：打開最近使用畫面，長按 (或往下拉) PocketDesk 的卡片，點「鎖頭」。',
+  a11yMiClear: '④ 之後不要從最近使用把 PocketDesk 滑掉，也不要按「全部清除」。',
+  a11yLater: '稍後',
+  a11yNever: '不再自動提醒',
+  shareHelp: '電腦會自動開啟手機畫面；也可以在電腦的 PocketDesk 控制台按「看手機畫面」。',
+  stopShare: '⏹ 停止分享',
+  restartShare: '▶ 重新開始分享',
+  viewPc: '🖥 改看電腦畫面',
+  setTitle: '設定',
+  setMode: '預設觸控模式',
+  modePad: '🖱 觸控板 (像筆電觸控板)',
+  modeDirect: '👆 直接點 (點哪裡就按哪裡)',
+  setSens: '觸控板靈敏度',
+  sens: i => '第 ' + (i + 1) + ' 級',
+  setKeepOn: '使用時保持螢幕常亮',
+  setAudio: '分享手機畫面時也分享聲音',
+  setAudioNote: '電腦按喇叭才會開始傳聲音。只錄得到影片、音樂、遊戲的聲音；通話與禁止錄音的 App 沒有聲音。第一次開啟會詢問錄音權限。',
+  setAudioOld: '這支手機的 Android 版本太舊 (需要 Android 10 以上)，無法分享聲音。',
+  saved: '已儲存',
+  saveFail: '儲存失敗',
+  about: 'PocketDesk 隨身桌面 v2.4.1',
+};
+const SENS = [0.6, 1, 1.5, 2.2];
+const NTFY = 'https://ntfy.sh';
+const BROKER = 'wss://broker.emqx.io:8084/mqtt';   // MQTT：讀電腦位置 (retained) 與 WebRTC 交握
+const MQTT_LOOKUP_MS = 5000;
+
+// ---------------------------------------------------------------- 工具
+const $ = id => document.getElementById(id);
+const A = window.Android;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+  json(k, def) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? def : v; } catch (e) { return def; } },
+  setJson(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function normalize(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function isValidCode(c) { c = normalize(c); return c.length === 16 && [...c].every(ch => ALPHABET.includes(ch)); }
+function pretty(c) { c = normalize(c).slice(0, 16); return (c.match(/.{1,4}/g) || []).join('-'); }
+function cleanName(n) { return String(n || '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '').trim().slice(0, 64); }
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+}
+function newId() {
+  const b = new Uint8Array(8);
+  try { crypto.getRandomValues(b); } catch (e) { for (let i = 0; i < 8; i++) b[i] = Math.random() * 256; }
+  return [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+let current = '';
+function show(id) {
+  current = id;
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('show', p.id === id));
+  window.scrollTo(0, 0);
+}
+function step(id, state) { $(id).className = state || ''; }
+
+// 靜態文字
+function fillText() {
+  const set = (id, s) => { $(id).textContent = s; };
+  document.title = T.appName;
+  set('listTitle', T.listTitle); set('settingsBtn', T.settings); set('addBtn', T.add); set('exitBtn', T.exit);
+  set('addTitle', T.addTitle); set('addHelp', T.addHelp); set('codeLabel', T.codeLabel); set('nameLabel', T.nameLabel);
+  $('nameInput').placeholder = T.namePlaceholder;
+  set('addOkBtn', T.addOk); set('scanBtn', T.scan); set('addCancelBtn', T.cancel);
+  set('scanTitle', T.scanTitle); set('scanCancel', T.cancel);
+  set('confirmTitle', T.confirmTitle); set('confirmOk', T.confirmOk); set('confirmCancel', T.cancel);
+  set('editTitle', T.editTitle); set('editNameLabel', T.editNameLabel); set('editCodeLabel', T.editCodeLabel);
+  set('editSave', T.save); set('editDelete', T.del); set('editCancel', T.cancel);
+  set('stLookupTxt', T.stLookup); set('stLanTxt', T.stLan); set('stNetTxt', T.stNet); set('findCancel', T.cancel);
+  set('viewBtn', T.view); set('shareBtn', T.share); set('backListBtn', T.backList);
+  set('shareTitle', T.shareTitle); set('ctrlTitle', T.ctrlTitle); set('ctrlBtn', T.ctrlBtn); set('shareHelp', T.shareHelp);
+  set('viewPcBtn', T.viewPc); set('shareListBtn', T.backList);
+  set('setTitle', T.setTitle); set('setModeLabel', T.setMode); set('optPad', T.modePad); set('optDirect', T.modeDirect);
+  set('setSensLabel', T.setSens); set('setKeepOnLabel', T.setKeepOn); set('setAudioLabel', T.setAudio); set('setSave', T.save); set('setCancel', T.cancel);
+  set('aboutTxt', T.about);
+  set('a11yOpenBtn', T.a11yOpen); set('a11yRestrictedTitle', T.a11yRestrictedTitle);
+  set('a11yRestrictedTxt', T.a11yRestrictedTxt); set('a11yAppInfoBtn', T.a11yAppInfo);
+  set('a11yMiTitle', T.a11yMiTitle); set('a11yMiTxt', T.a11yMiTxt); set('a11yAutoBtn', T.a11yAuto);
+  set('a11yBatBtn', T.a11yBat); set('a11yMiLock', T.a11yMiLock); set('a11yMiClear', T.a11yMiClear);
+  set('a11yLaterBtn', T.a11yLater); set('a11yNeverBtn', T.a11yNever);
+  const sel = $('setSens');
+  SENS.forEach((v, i) => { const o = document.createElement('option'); o.value = String(v); o.textContent = T.sens(i); sel.appendChild(o); });
+}
+
+// ---------------------------------------------------------------- 電腦清單 (localStorage pd_pcs = [{id, name, code}])
+function loadPcs() {
+  const list = store.json('pd_pcs', []);
+  if (!Array.isArray(list)) return [];
+  return list.filter(p => p && typeof p.id === 'string' && isValidCode(p.code))
+             .map(p => ({ id: p.id.slice(0, 32), name: cleanName(p.name) || pretty(p.code), code: normalize(p.code) }));
+}
+function savePcs(list) { store.setJson('pd_pcs', list); }
+function getPc(id) { return loadPcs().find(p => p.id === id) || null; }
+// 每台電腦的上次連線方式 (不存金鑰)
+function getMeta(id) { const m = store.json('pd_meta', {}); return (m && m[id]) || {}; }
+function setMeta(id, v) { const m = store.json('pd_meta', {}) || {}; m[id] = v; store.setJson('pd_meta', m); }
+function delMeta(id) { const m = store.json('pd_meta', {}) || {}; delete m[id]; store.setJson('pd_meta', m); }
+
+function addPc(code, name) {
+  code = normalize(code);
+  const list = loadPcs();
+  let pc = list.find(p => p.code === code);
+  if (pc) { if (name) pc.name = cleanName(name); }
+  else { pc = { id: newId(), name: cleanName(name) || pretty(code), code }; list.push(pc); }
+  savePcs(list);
+  return pc;
+}
+
+function ago(ts) {
+  const s = Math.max(0, (Date.now() - ts) / 1000);
+  if (s < 60) return T.justNow;
+  if (s < 3600) return T.minutesAgo(Math.floor(s / 60));
+  if (s < 86400) return T.hoursAgo(Math.floor(s / 3600));
+  return T.daysAgo(Math.floor(s / 86400));
+}
+
+function showList() {
+  stopScan();
+  const list = loadPcs();
+  if (!list.length) return showAdd();
+  const box = $('pcList');
+  box.replaceChildren();
+  list.forEach(pc => {
+    const row = document.createElement('div'); row.className = 'pc';
+    const main = document.createElement('button'); main.className = 'main';
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = pc.name;
+    const meta = document.createElement('span'); meta.className = 'meta';
+    const m = getMeta(pc.id);
+    const route = m.lastRoute === 'lan' ? T.routeLan : m.lastRoute === 'p2p' ? T.routeP2p : T.routeNet;
+    meta.textContent = m.lastTs ? T.lastUsed(route, ago(m.lastTs)) : T.neverConnected;
+    main.append(name, meta);
+    main.onclick = () => { setCurrent(pc.id); find(pc.id, 'view'); };
+    const more = document.createElement('button'); more.className = 'more'; more.textContent = '⋯';
+    more.onclick = () => showEdit(pc.id);
+    row.append(main, more);
+    box.appendChild(row);
+  });
+  show('listPanel');
+}
+
+function setCurrent(id) { store.set('pd_cur', id); }
+function currentPc() { return getPc(store.get('pd_cur') || '') || (loadPcs().length === 1 ? loadPcs()[0] : null); }
+
+// ---------------------------------------------------------------- 新增 / 掃描 / 連結
+function showAdd(err) {
+  stopScan();
+  $('codeInput').value = '';
+  $('nameInput').value = '';
+  $('addErr').textContent = err || '';
+  $('addCancelBtn').hidden = !loadPcs().length;
+  show('addPanel');
+}
+function parsePairUri(text) {
+  // pocketdesk://pair?c=<code>&n=<name>
+  const m = /^pocketdesk:\/\/pair\/?\?(.*)$/i.exec(String(text || '').trim());
+  if (!m) return null;
+  const q = new URLSearchParams(m[1]);
+  const c = q.get('c');
+  if (!isValidCode(c)) return null;
+  return { code: normalize(c), name: cleanName(q.get('n')) };
+}
+$('codeInput').addEventListener('input', e => {
+  const raw = e.target.value;
+  const uri = parsePairUri(raw);
+  if (uri) { e.target.value = pretty(uri.code); if (uri.name && !$('nameInput').value) $('nameInput').value = uri.name; return; }
+  const v = pretty(raw);
+  if (v !== raw) e.target.value = v;
+});
+$('addOkBtn').onclick = () => {
+  const c = normalize($('codeInput').value);
+  if (!isValidCode(c)) { $('addErr').textContent = T.badCode; return; }
+  const pc = addPc(c, $('nameInput').value);
+  setCurrent(pc.id);
+  find(pc.id, 'view');
+};
+$('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('addOkBtn').click(); });
+$('addCancelBtn').onclick = () => showList();
+
+let scanStream = null;
+if ('BarcodeDetector' in window) $('scanBtn').hidden = false;
+$('scanBtn').onclick = async () => {
+  try {
+    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const v = $('scanVideo');
+    v.srcObject = scanStream;
+    await v.play();
+    show('scanPanel');
+    while (scanStream) {
+      const codes = await detector.detect(v).catch(() => []);
+      for (const c of codes) {
+        const uri = parsePairUri(c.rawValue);
+        if (uri) {
+          stopScan();
+          showAdd();
+          $('codeInput').value = pretty(uri.code);
+          $('nameInput').value = uri.name;
+          return;
+        }
+      }
+      await sleep(250);
+    }
+  } catch (e) {
+    stopScan();
+    showAdd(T.scanFail);
+  }
+};
+function stopScan() {
+  if (scanStream) scanStream.getTracks().forEach(t => t.stop());
+  scanStream = null;
+  const v = $('scanVideo'); if (v) v.srcObject = null;
+}
+$('scanCancel').onclick = () => showAdd();
+
+function clearQuery() { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+// pocketdesk:// 連結：先讓使用者確認，避免惡意連結偷偷塞入別人的電腦
+let pendingPair = null;
+function showConfirm(code, name) {
+  pendingPair = { code: normalize(code), name: cleanName(name) };
+  $('confirmMsg').textContent = T.confirmMsg(pendingPair.name || pretty(code));
+  $('confirmCode').textContent = pretty(code);
+  show('confirmPanel');
+}
+$('confirmOk').onclick = () => {
+  if (!pendingPair) return showList();
+  const pc = addPc(pendingPair.code, pendingPair.name);
+  pendingPair = null;
+  clearQuery();
+  setCurrent(pc.id);
+  find(pc.id, 'view');
+};
+$('confirmCancel').onclick = () => { pendingPair = null; clearQuery(); showList(); };
+
+// ---------------------------------------------------------------- 編輯
+let editingId = null;
+function showEdit(id) {
+  const pc = getPc(id);
+  if (!pc) return showList();
+  editingId = id;
+  $('editName').value = pc.name;
+  $('editCode').textContent = pretty(pc.code);
+  show('editPanel');
+}
+$('editSave').onclick = () => {
+  const list = loadPcs();
+  const pc = list.find(p => p.id === editingId);
+  if (pc) { pc.name = cleanName($('editName').value) || pretty(pc.code); savePcs(list); }
+  showList();
+};
+$('editDelete').onclick = () => {
+  const list = loadPcs();
+  const pc = list.find(p => p.id === editingId);
+  if (!pc || !confirm(T.delConfirm(pc.name))) return;
+  savePcs(list.filter(p => p.id !== editingId));
+  delMeta(editingId);
+  if (store.get('pd_cur') === editingId) store.del('pd_cur');
+  showList();
+};
+$('editCancel').onclick = () => showList();
+
+// ---------------------------------------------------------------- 設定 (存在 App 原生端，電腦頁也讀得到)
+function getPrefs() {
+  try { const p = JSON.parse(A.prefs()); return { mode: p.mode === 'direct' ? 'direct' : 'pad', sens: +p.sens || 1, keepOn: p.keepOn !== false, shareAudio: p.shareAudio !== false, audioOk: p.audioOk !== false }; }
+  catch (e) { return { mode: 'pad', sens: 1, keepOn: true, shareAudio: true, audioOk: true }; }
+}
+function showSettings() {
+  const p = getPrefs();
+  $('setMode').value = p.mode;
+  $('setSens').value = String(SENS.includes(p.sens) ? p.sens : 1);
+  $('setKeepOn').checked = p.keepOn;
+  $('setAudio').checked = p.shareAudio && p.audioOk;
+  $('setAudio').disabled = !p.audioOk;
+  $('setAudioNote').textContent = p.audioOk ? T.setAudioNote : T.setAudioOld;
+  $('setErr').textContent = '';
+  show('settingsPanel');
+}
+$('settingsBtn').onclick = showSettings;
+$('setSave').onclick = () => {
+  const ok = A.setPrefs(JSON.stringify({ mode: $('setMode').value, sens: +$('setSens').value, keepOn: $('setKeepOn').checked, shareAudio: $('setAudio').checked }));
+  if (ok) showList(); else $('setErr').textContent = T.saveFail;
+};
+$('setCancel').onclick = () => showList();
+
+// ---------------------------------------------------------------- 尋找電腦並連線
+// 位置資訊由 App 原生端解密並驗證；這裡再檢查一次格式
+function checkInfo(i) {
+  return i && i.v === 2 && typeof i.key === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(i.key) &&
+    typeof i.fp === 'string' && /^[0-9a-f]{64}$/.test(i.fp) &&
+    Array.isArray(i.lan) && i.lan.every(u => typeof u === 'string' && /^https:\/\/\d{1,3}(\.\d{1,3}){3}:\d{1,5}$/.test(u)) &&
+    (i.tunnel === null || (typeof i.tunnel === 'string' && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(i.tunnel)));
+}
+// 位置資訊裡的 ICE 伺服器 (STUN + TURN 臨時憑證)；新版電腦才有
+function validIce(ice) {
+  const s512 = v => v === undefined || (typeof v === 'string' && v.length <= 512);
+  return Array.isArray(ice) && ice.length <= 4 && ice.every(s => s && Array.isArray(s.urls) && s.urls.length >= 1 &&
+    s.urls.length <= 8 && s.urls.every(u => typeof u === 'string' && u.length <= 512 && /^(stun|turns?):/.test(u)) &&
+    s512(s.username) && s512(s.credential));
+}
+// 解密並驗證 (原生端會記住這份位置資訊，之後的 probe/setPin/交握都以它為準)
+function decryptInfo(code, msg) {
+  try {
+    const plain = A.decrypt(code, msg);
+    if (!plain) return null;
+    const info = JSON.parse(plain);
+    return checkInfo(info) ? info : null;
+  } catch (e) { return null; }
+}
+
+// MQTT：讀 retained 的 pocketdesk/v2/<topic>/loc；回傳加密字串，沒有發布過回 null，連不上丟例外
+async function lookupMqtt(topic) {
+  if (!window.MqttLite || !window.WebSocket) throw new Error('mqtt');
+  const t = 'pocketdesk/v2/' + topic + '/loc';
+  const deadline = Date.now() + MQTT_LOOKUP_MS;
+  const c = new MqttLite(BROKER, { clientId: MqttLite.randomId('pd-c-'), keepalive: 30, timeout: MQTT_LOOKUP_MS });
+  let gotMsg = null;
+  const got = new Promise(res => { gotMsg = res; });
+  c.onmessage = (tp, payload) => { if (tp === t) gotMsg(MqttLite.text(payload)); };
+  c.onclose = () => gotMsg(null);
+  try {
+    await withTimeout(c.connect().then(() => c.subscribe(t, 1)), Math.max(500, deadline - Date.now()));
+    // retained 訊息會緊接著 SUBACK 送來；稍等一下還沒有就是沒發布過
+    return await withTimeout(got, Math.max(300, Math.min(2000, deadline - Date.now()))).catch(() => null);
+  } finally { c.close(); }
+}
+
+// ntfy.sh 備援：電腦也會把位置 (加密) 發布到 ntfy.sh 的私密頻道
+async function lookupNtfy(code, topic, alive) {
+  let r;
+  try {
+    r = await withTimeout(fetch(`${NTFY}/${topic}/json?poll=1&since=all`, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }), 10000);
+  } catch (e) { throw new Error('ntfy'); }
+  if (!r.ok) throw new Error('ntfy');
+  const lines = (await r.text()).trim().split('\n').filter(Boolean);
+  // 已取消 (使用者改選別台)：不能再解密，否則會蓋掉原生端記住的另一台電腦的位置資訊
+  if (!alive()) return null;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const m = JSON.parse(lines[i]);
+      if (m.event !== 'message' || typeof m.message !== 'string') continue;
+      const info = decryptInfo(code, m.message);
+      if (info) return info;
+    } catch (e) {}
+  }
+  return null;
+}
+
+// 先讀 MQTT retained (5 秒內)，不行再用 ntfy；回傳 {info, via: 'mqtt'|'ntfy', topic} 或 null
+async function lookup(code, alive = () => true) {
+  let d = {};
+  try { d = JSON.parse(A.derive(code) || '{}'); } catch (e) {}
+  if (!d.topic || !/^pd-[0-9a-f]{32}$/.test(d.topic)) throw new Error('code');
+  let reached = false;
+  try {
+    const msg = await lookupMqtt(d.topic);
+    reached = true;
+    if (!alive()) return null;
+    const info = msg && decryptInfo(code, msg);
+    if (info) return { info, via: 'mqtt', topic: d.topic };
+  } catch (e) {}
+  if (!alive()) return null;
+  try {
+    const info = await lookupNtfy(code, d.topic, alive);
+    return info && alive() ? { info, via: 'ntfy', topic: d.topic } : null;
+  } catch (e) {
+    if (reached) return null;   // MQTT 連得上只是沒有資料：算「找不到電腦」而不是網路問題
+    throw e;
+  }
+}
+
+// 原生端以釘選憑證 probe：Android.probeAsync(id, url, fp, ms) → window.onProbe(id, ok)
+const probeWaits = {};
+let probeSeq = 0;
+window.onProbe = (id, ok) => { const f = probeWaits[id]; delete probeWaits[id]; if (f) f(!!ok); };
+function probe(url, fp, ms) {
+  return new Promise(resolve => {
+    const id = 'p' + (++probeSeq);
+    const timer = setTimeout(() => { delete probeWaits[id]; resolve(false); }, ms + 3000);
+    probeWaits[id] = ok => { clearTimeout(timer); resolve(ok); };
+    try { A.probeAsync(id, url, fp, ms); } catch (e) { clearTimeout(timer); delete probeWaits[id]; resolve(false); }
+  });
+}
+function probeLan(urls, fp) {
+  // 同時試所有區網位址，第一個成功的勝出
+  if (!urls.length) return Promise.resolve(null);
+  return new Promise(resolve => {
+    let pending = urls.length;
+    urls.forEach(u => probe(u, fp, 2500).then(ok => {
+      if (ok) resolve(u);
+      else if (--pending === 0) resolve(null);
+    }));
+  });
+}
+async function probeNet(url) {
+  if (!url) return false;
+  for (let i = 0; i < 2; i++) {
+    if (await probe(url, '', 8000)) return true;
+    await sleep(1000);
+  }
+  return false;
+}
+
+let findToken = 0;
+function menu(pc, err, title) {
+  const [t, m] = err || [title || T.menu, ''];
+  $('menuTitle').textContent = t;
+  $('menuMsg').textContent = (pc ? pc.name + '\n' : '') + m;
+  $('menuMsg').style.whiteSpace = 'pre-line';
+  $('viewBtn').hidden = !pc;
+  $('shareBtn').hidden = !pc;
+  $('viewBtn').onclick = () => { store.del('autoRetry'); find(pc.id, 'view'); };
+  $('shareBtn').onclick = () => find(pc.id, 'share');
+  show('menuPanel');
+}
+$('backListBtn').onclick = () => showList();
+$('findCancel').onclick = () => { findToken++; showList(); };
+
+// opts.noRemote：不走 App 內建的 WebRTC 遠端頁 (remote.html 失敗後改用通道)
+async function find(id, target, title, opts = {}) {
+  const pc = getPc(id);
+  if (!pc) return showList();
+  if (target === 'share' && sharing()) return showShare(T.errSharing);  // 分享中不能再分享給別台
+  const my = ++findToken;
+  const alive = () => my === findToken;
+  clearInterval(shareTimer);
+  show('findPanel');
+  $('findTitle').textContent = title || (target === 'share' ? T.findShare : T.findTitle);
+  $('findPc').textContent = pc.name;
+  $('stNetTxt').textContent = T.stNet;
+  ['stLookup', 'stLan', 'stNet'].forEach(s => step(s, ''));
+  step('stLookup', 'run');
+  await sleep(60);  // 讓畫面先更新 (第一次推導金鑰需要一點時間)
+  let res = null;
+  try { res = await lookup(pc.code, alive); } catch (e) {
+    if (!alive()) return;
+    step('stLookup', 'fail');
+    return menu(pc, e.message === 'code' ? T.errInvalidCode : T.errNtfy);
+  }
+  if (!alive()) return;
+  if (!res) { step('stLookup', 'fail'); return menu(pc, T.errNoPayload); }
+  const info = res.info;
+  step('stLookup', 'ok');
+
+  step('stLan', 'run');
+  const lan = await probeLan(info.lan, info.fp);
+  if (!alive()) return;
+  if (lan) { step('stLan', 'ok'); return connect(pc, target, lan, info.fp, info.key, 'lan'); }
+  step('stLan', 'fail');
+
+  // 外網：優先用 App 內建遠端頁 (MQTT 交握 + WebRTC P2P / TURN)，通道只當最後手段
+  if (target === 'view' && !opts.noRemote && canRemote(res)) return openRemote(pc, res);
+
+  step('stNet', 'run');
+  const okNet = await probeNet(info.tunnel);
+  if (!alive()) return;
+  if (okNet) { step('stNet', 'ok'); return connect(pc, target, info.tunnel, '', info.key, 'net'); }
+  step('stNet', 'fail');
+  menu(pc, info.tunnel ? T.errNoRoute : T.errNoTunnel);
+}
+
+// 新版電腦 (有 MQTT 交握) 才能走遠端頁：位置是從 MQTT 拿到的，或位置資訊帶有 ice 欄位
+function canRemote(res) {
+  return !!window.RTCPeerConnection && (res.via === 'mqtt' || validIce(res.info.ice));
+}
+function openRemote(pc, res) {
+  step('stNet', 'run');
+  $('stNetTxt').textContent = T.stRemote;
+  setMeta(pc.id, { lastRoute: 'p2p', lastTs: Date.now() });
+  setCurrent(pc.id);
+  // 遠端頁需要的資訊：不含存取金鑰；配對碼留在 localStorage，交握加解密由原生端處理
+  try {
+    sessionStorage.setItem('pd_remote', JSON.stringify({ id: pc.id, topic: res.topic, name: pc.name,
+                                                         tunnel: !!res.info.tunnel, ts: Date.now() }));
+  } catch (e) {}
+  $('findTitle').textContent = T.found;
+  location.href = 'remote.html?pc=' + encodeURIComponent(pc.id);
+}
+
+function connect(pc, target, base, fp, key, route) {
+  setMeta(pc.id, { lastRoute: route, lastTs: Date.now() });
+  setCurrent(pc.id);
+  if (target === 'share') return startShare(pc, base, fp, key, route);
+  if (!A.setPin(base, fp)) return menu(pc, T.errPin);
+  $('findTitle').textContent = T.found;
+  // 金鑰放在 fragment：不會送到伺服器、不進記錄
+  location.href = base + '/#k=' + encodeURIComponent(key);
+}
+
+// ---------------------------------------------------------------- 分享手機畫面給電腦
+let shareTimer = null;
+function startShare(pc, base, fp, key, route) {
+  const ws = base.replace(/^https:/, 'wss:') + '/api/phone/ws?role=phone&key=' + encodeURIComponent(key);
+  if (sharing()) return showShare(T.errSharing);
+  if (!A.startShare(ws, fp)) return sharing() ? showShare(T.errSharing) : menu(pc, T.errShare);
+  store.set('shareRoute', route);   // 真的開始分享才記錄路線，畫面不會顯示錯的電腦
+  showShare();
+  const st = a11yInfo();
+  if (st.control === false && !store.get('pd_a11yNever')) showA11y(st, 'share');   // 控制權限沒開：一開始分享就提醒
+}
+function sharing() {
+  try { return !!JSON.parse(A.shareStatus()).running; } catch (e) { return false; }
+}
+function showShare(note) {
+  show('sharePanel');
+  $('shareHelp').textContent = note || T.shareHelp;
+  clearInterval(shareTimer);
+  const tick = () => {
+    let st = {};
+    try { st = JSON.parse(A.shareStatus()); } catch (e) {}
+    $('shareStatus').textContent = st.status || '';
+    $('shareDot').className = 'dot ' + (st.running ? (st.viewers > 0 ? 'ok' : 'run') : '');
+    $('shareVia').textContent = st.running ? T.shareVia(store.get('shareRoute') === 'lan' ? T.routeLan : T.routeNet) : '';
+    $('ctrlText').textContent = st.control ? T.ctrlOn : (st.controlSetting ? T.ctrlStuck : T.ctrlOff);
+    if (st.controlSetting) store.set('pd_a11yWasOn', '1');
+    $('ctrlBtn').hidden = !!st.control;
+    $('stopShareBtn').textContent = st.running ? T.stopShare : T.restartShare;
+  };
+  tick();
+  shareTimer = setInterval(tick, 1000);
+}
+$('ctrlBtn').onclick = () => A.openAccessibilitySettings();
+
+// ---------------------------------------------------------------- 無障礙 (電腦控制) 提示卡
+let a11yDone = null;   // 提示卡關閉後要繼續做的事 (App 開啟時延後自動連線)
+function a11yInfo() {
+  try { return A && A.deviceInfo ? JSON.parse(A.deviceInfo()) : {}; } catch (e) { return {}; }
+}
+function a11yVisible() { return $('a11yModal').classList.contains('show'); }
+let a11yTimer = null;
+function fillA11y(st, why) {
+  const stuck = !!st.controlSetting;   // 設定裡開著，但服務沒連上 (例如 App 剛被殺)
+  $('a11yTitle').textContent = stuck ? T.a11yTitleStuck : (why === 'share' ? T.a11yTitleShare : T.a11yTitleOff);
+  $('a11yMsg').textContent = stuck ? T.ctrlStuck : (why === 'share' ? T.a11yMsgShare : T.a11yMsgOff);
+  $('a11yRestricted').hidden = !(st.sdk >= 33) || stuck;
+  $('a11yMi').hidden = !st.xiaomi;
+}
+function showA11y(st, why) {
+  fillA11y(st, why);
+  try { sessionStorage.setItem('pd_a11yAsked', '1'); } catch (e) {}
+  $('a11yModal').classList.add('show');
+  // 顯示期間每秒重新確認：服務晚一點才連上 (系統重新綁定) 就自動收起，狀態變了就更新文字
+  clearInterval(a11yTimer);
+  a11yTimer = setInterval(() => {
+    if (!a11yVisible()) { clearInterval(a11yTimer); return; }
+    const now = a11yInfo();
+    if (now.controlSetting) store.set('pd_a11yWasOn', '1');
+    if (now.control) hideA11y(); else fillA11y(now, why);
+  }, 1000);
+}
+function hideA11y() {
+  clearInterval(a11yTimer);
+  $('a11yModal').classList.remove('show');
+  const next = a11yDone;
+  a11yDone = null;
+  if (next) next();
+}
+// App 開啟時：曾經開過、現在被系統關掉 (小米清理 App 的典型情況) 才提醒；同一次使用只提醒一次
+function a11yLaunchPrompt() {
+  const st = a11yInfo();
+  if (st.controlSetting) store.set('pd_a11yWasOn', '1');
+  if (st.control !== false || !store.get('pd_a11yWasOn') || store.get('pd_a11yNever')) return null;
+  try { if (sessionStorage.getItem('pd_a11yAsked')) return null; } catch (e) {}
+  return st;
+}
+$('a11yOpenBtn').onclick = () => A.openAccessibilitySettings();
+$('a11yAppInfoBtn').onclick = () => A.openAppInfo && A.openAppInfo();
+$('a11yAutoBtn').onclick = () => A.openAutostart && A.openAutostart();
+$('a11yBatBtn').onclick = () => A.openBatterySettings && A.openBatterySettings();
+$('a11yLaterBtn').onclick = () => hideA11y();
+$('a11yNeverBtn').onclick = () => { store.set('pd_a11yNever', '1'); hideA11y(); };
+// 從設定回來：已經開好就自動收起提示卡
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !a11yVisible()) return;
+  const st = a11yInfo();
+  if (st.controlSetting) store.set('pd_a11yWasOn', '1');
+  if (st.control) hideA11y();
+});
+$('stopShareBtn').onclick = () => {
+  if (sharing()) { A.stopShare(); return; }
+  const pc = currentPc();
+  if (pc) find(pc.id, 'share'); else showList();
+};
+$('viewPcBtn').onclick = () => { const pc = currentPc(); if (pc) find(pc.id, 'view'); else showList(); };
+$('shareListBtn').onclick = () => { clearInterval(shareTimer); showList(); };
+
+$('addBtn').onclick = () => showAdd();
+$('exitBtn').onclick = () => A.exit();
+
+// 返回鍵 (由 App 呼叫)：子畫面回清單，回傳 true 表示已處理；在清單時回傳 false → App 結束
+window.pdBack = () => {
+  if (a11yVisible()) { hideA11y(); return true; }
+  if (current === 'listPanel' || !loadPcs().length) return false;
+  findToken++;
+  clearInterval(shareTimer);
+  showList();
+  return true;
+};
+
+// ---------------------------------------------------------------- 啟動
+function start() {
+  fillText();
+  if (!A) { const [t, m] = T.notInApp; $('menuTitle').textContent = t; $('menuMsg').textContent = m;
+            ['viewBtn', 'shareBtn', 'backListBtn'].forEach(b => { $(b).hidden = true; }); show('menuPanel'); return; }
+
+  // v1 的配對碼 (12 字) 不相容：清掉並提示重新配對
+  if (store.get('pairCode') !== null) {
+    store.del('pairCode'); store.del('shareRoute');
+    store.set('pd_v1notice', '1');
+  }
+  if (store.get('pd_v1notice')) {
+    for (const id of ['listNote', 'addNote']) { $(id).textContent = T.v1Notice; $(id).hidden = false; }
+    if (loadPcs().length) store.del('pd_v1notice');
+  }
+
+  const q = new URLSearchParams(location.search);
+  const reason = q.get('r');
+  const pc = currentPc();
+  if (q.get('pair')) {
+    if (isValidCode(q.get('pair'))) return showConfirm(q.get('pair'), q.get('name'));
+    return showAdd(T.badLink);
+  }
+  if (reason === 'badlink') return showAdd(T.badLink);
+  // 控制權限被系統關掉：先顯示提示卡，關掉提示卡後才繼續 (例如自動連線)
+  const a11y = reason === 'share' ? null : a11yLaunchPrompt();   // 要去分享的話，開始分享時才提醒
+  if (a11y) {
+    const go = () => routeStart(q, reason, pc);
+    if (!a11y.controlSetting) { a11yDone = go; return showA11y(a11y, 'launch'); }
+    // 設定開著但服務還沒連上：系統可能正在重新綁定 (行程剛重啟)，等 1.5 秒再確認，避免誤報「卡住」
+    return setTimeout(() => {
+      const st = a11yInfo();
+      if (st.control) return go();
+      a11yDone = go;
+      showA11y(st, 'launch');
+    }, 1500);
+  }
+  routeStart(q, reason, pc);
+}
+
+function routeStart(q, reason, pc) {
+  if (reason === 'share') {
+    if (sharing()) return showShare();
+    return pc ? find(pc.id, 'share') : showList();
+  }
+  if (sharing()) return showShare();  // 分享中回到 App，直接顯示分享狀態
+  if (!loadPcs().length) return showAdd();
+  if (reason === 'cert') return menu(pc, T.errCert);
+  if (reason === 'key') return menu(pc, T.errKey);
+  if (reason === 'kicked') return menu(pc, T.errKicked);
+  if (reason === 'menu') return pc ? menu(pc) : showList();
+  // 遠端頁 (WebRTC) 失敗，使用者選「改用通道」
+  if (reason === 'tunnel') return pc ? find(pc.id, 'view', T.findTunnel, { noRemote: true }) : showList();
+  if (reason === 'lost' || reason === 'err') {
+    if (!pc) return showList();
+    // 自動重連，但短時間內失敗太多次就停下來，避免無限循環
+    const [n, t] = (store.get('autoRetry') || '0,0').split(',').map(Number);
+    const count = Date.now() - t < 60000 ? n + 1 : 1;
+    store.set('autoRetry', count + ',' + Date.now());
+    if (count > 3) return menu(pc, T.errLoop);
+    return find(pc.id, 'view', T.findRetry);
+  }
+  // 只有一台電腦就直接連；多台顯示清單
+  const list = loadPcs();
+  if (list.length === 1) { setCurrent(list[0].id); return find(list[0].id, 'view'); }
+  showList();
+}
+start();
+</script>
+</body>
+</html>

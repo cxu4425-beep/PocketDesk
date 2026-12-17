@@ -1,0 +1,14 @@
+# PocketDesk 隨身桌面 — 執行期依賴（只標最低版本，不鎖死）
+aiohttp>=3.9
+aiortc>=1.9
+av>=12.0
+numpy>=1.26
+opencv-python-headless>=4.8
+mss>=9.0
+dxcam>=0.0.5; sys_platform == "win32"
+cryptography>=42.0
+paho-mqtt>=2.1
+qrcode>=7.4
+pillow>=10.0
+pystray>=0.19
+soundcard>=0.4.5; sys_platform == "win32"   # v2.4 分享電腦聲音 (WASAPI loopback)

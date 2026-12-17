@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<title>手機畫面 · PocketDesk</title>
+<style>
+  :root { color-scheme: dark; --bg: #111214; --panel: #1d1e22; --line: #2c2e35; --text: #eee; --muted: #9a9aa2;
+          --btn: #33353b; --btn-hi: #42454c; --accent: #2f7cf6;
+          --ok: #34c759; --p2p: #0a84ff; --warn: #ff9f0a; --bad: #ff453a; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+               font: 14px/1.5 "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  [hidden] { display: none !important; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--panel); flex: none;
+           flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #666; flex: none; }
+  .dot.lan { background: var(--ok); } .dot.net { background: var(--warn); } .dot.off { background: var(--bad); }
+  #title { font-weight: 600; }
+  #meta { color: var(--muted); font-size: 12px; }
+  #ctrlWarn { color: var(--warn); font-size: 12px; margin-left: auto; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 10px; }
+  #screen { max-width: 100%; max-height: 100%; background: #000; border-radius: 14px; box-shadow: 0 6px 30px rgba(0,0,0,.6);
+            cursor: crosshair; display: none; outline: none; }
+  #screen:focus-visible { outline: 2px solid var(--accent); }
+  #wait { text-align: center; color: var(--muted); line-height: 1.9; max-width: 480px; padding: 0 16px; }
+  #wait b { color: var(--text); font-size: 18px; display: block; margin-bottom: 6px; }
+  #wait ol { text-align: left; display: inline-block; margin: 8px 0 0; padding-left: 1.4em; }
+  #wait .err { color: var(--bad); }
+  footer { display: flex; justify-content: center; gap: 8px; padding: 8px; background: var(--panel); flex: none;
+           flex-wrap: wrap; border-top: 1px solid var(--line); }
+  button { font: inherit; background: var(--btn); color: #fff; border: 0; border-radius: 8px; padding: 8px 16px;
+           min-height: 40px; cursor: pointer; }
+  button:hover { background: var(--btn-hi); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: default; }
+  #help { color: var(--muted); font-size: 12px; text-align: center; padding: 0 10px 8px; background: var(--panel); }
+  #kbd { position: fixed; left: -1000px; top: 0; width: 10px; opacity: 0; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot off" id="dot" aria-hidden="true"></span>
+  <span id="title" role="status" aria-live="polite">等待手機分享畫面…</span>
+  <span id="meta"></span>
+  <span id="ctrlWarn"></span>
+</header>
+<main>
+  <canvas id="screen" tabindex="0" aria-label="手機畫面，可用滑鼠操作"></canvas>
+  <div id="wait" role="status" aria-live="polite"></div>
+</main>
+<footer role="toolbar" aria-label="手機操作">
+  <button type="button" data-g="back">◁ 返回</button>
+  <button type="button" data-g="home">○ 主畫面</button>
+  <button type="button" data-g="recents">▢ 最近使用</button>
+  <button type="button" data-g="notifications">⇩ 通知欄</button>
+  <button type="button" id="pasteBtn">📋 貼上文字</button>
+  <button type="button" id="fsBtn">⛶ 全螢幕</button>
+  <button type="button" id="sndBtn" hidden aria-pressed="false">🔇 聲音</button>
+  <label id="volBox" hidden style="display:none;align-items:center;gap:6px;color:var(--muted,#aaa);font-size:13px">音量
+    <input type="range" id="volRange" min="0" max="200" step="5" value="100" aria-label="聲音音量 (百分比)" style="width:110px">
+    <span id="volVal" style="min-width:3.2em">100%</span></label>
+</footer>
+<input id="kbd" autocomplete="off" aria-label="輸入到手機的文字">
+<div id="help">左鍵點擊 = 觸碰 · 按住拖曳 = 滑動 · 按住不動 = 長按 · 滾輪 = 上下捲動 · 右鍵 = 返回 · 中鍵 = 主畫面 · 直接打字 = 輸入到手機的輸入框</div>
+
+<script>
+'use strict';
+// ================================================================ 字串 (集中，方便翻譯)
+const T = {
+  waitTitle: '等待手機分享畫面…',
+  phone: '手機',
+  via: v => ' · 經由' + v,
+  ctrlWarn: '⚠ 手機還沒開啟「允許電腦控制」，目前只能看',
+  waitHead: '等待手機分享畫面',
+  waitSteps: ['在手機上打開「PocketDesk 隨身桌面」App，連上這台電腦',
+              '點工具列的「📱 分享手機」（或在 App 首頁按返回鍵叫出選單）',
+              '允許螢幕錄製；要用滑鼠操作手機，再開啟「允許電腦控制」'],
+  reconnecting: s => `與主機的連線中斷，${s} 秒後重新連線…`,
+  noCodecHead: '這個瀏覽器不支援',
+  noCodec: '需要 WebCodecs 硬體解碼，請改用 Chrome 或 Edge 開啟這個網址。',
+  nokeyHead: '缺少存取金鑰',
+  nokey: '請從系統匣圖示的「看手機畫面」或控制台開啟這個頁面。',
+  unauthHead: '金鑰錯誤或配對已重設',
+  unauth: '請從系統匣圖示或控制台重新開啟「看手機畫面」。',
+  limitedHead: '嘗試次數過多',
+  limited: '驗證失敗太多次，已暫時封鎖，請約 15 分鐘後再試。',
+  pastePrompt: '要輸入到手機的文字：',
+};
+
+const $ = id => document.getElementById(id);
+// desynchronized：低延遲繪圖 (不等合成器)；alpha:false：不透明，省混色
+const cv = $('screen'), ctx = cv.getContext('2d', { desynchronized: true, alpha: false });
+let ws = null, decoder = null, codecStr = null, phone = { online: false };
+// 新解碼器設定期間 (硬體解碼器可能 >100ms) 送進去的格子也算在佇列裡，出第一格時通常還積著幾格：
+// 出過第一格 (primed) 且積壓消化到門檻以下一次 (或出第一格已超過 SETTLE_MS) 後 (settled) 才做積壓檢查
+const SETTLE_MS = 1000;
+let primed = false, primedAt = 0, settled = false;
+let frames = 0, fps = 0, stopped = false;
+
+// ================================================================ 金鑰：fragment → sessionStorage，並清掉網址上的 fragment
+const ss = {
+  get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} },
+};
+const KEY = (() => {
+  let k = null;
+  try { k = new URLSearchParams(location.hash.slice(1)).get('k'); } catch (e) {}
+  if (location.hash) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+  const ok = v => typeof v === 'string' && /^[\x21-\x7e]{8,256}$/.test(v);
+  if (!ok(k)) k = ss.get('pd_key');
+  if (!ok(k)) return '';
+  ss.set('pd_key', k);
+  return k;
+})();
+
+// ================================================================ 等待/錯誤畫面 (一律 textContent)
+function showWait(head, lines, opts = {}) {
+  const w = $('wait'); w.textContent = '';
+  const b = document.createElement('b'); b.textContent = head; if (opts.err) b.className = 'err'; w.appendChild(b);
+  if (opts.list) {
+    const ol = document.createElement('ol');
+    lines.forEach(l => { const li = document.createElement('li'); li.textContent = l; ol.appendChild(li); });
+    w.appendChild(ol);
+  } else {
+    lines.forEach(l => { const d = document.createElement('div'); d.textContent = l; w.appendChild(d); });
+  }
+  cv.style.display = 'none'; w.style.display = '';
+}
+function waitDefault(extra) {
+  showWait(T.waitHead, T.waitSteps, { list: true });
+  if (extra) { const d = document.createElement('div'); d.textContent = extra; $('wait').appendChild(d); }
+}
+function fatal(kind) {
+  stopped = true;
+  clearTimeout(retryTimer);
+  if (ws) { try { ws.close(); } catch (e) {} }
+  phone = { online: false }; resetDecoder(); setHeader();
+  if (kind === 'unauth') { ss.set('pd_key', null); showWait(T.unauthHead, [T.unauth], { err: true }); }
+  else if (kind === 'limited') showWait(T.limitedHead, [T.limited], { err: true });
+  else showWait(T.nokeyHead, [T.nokey], { err: true });
+}
+
+function setHeader() {
+  const dot = $('dot');
+  if (!phone.online) {
+    dot.className = 'dot off';
+    $('title').textContent = T.waitTitle;
+    $('meta').textContent = '';
+    $('ctrlWarn').textContent = '';
+    if (!stopped && cv.style.display !== 'none') waitDefault();
+    return;
+  }
+  dot.className = 'dot ' + (String(phone.via || '').startsWith('區網') ? 'lan' : 'net');
+  $('title').textContent = String(phone.name || T.phone) + (phone.via ? T.via(String(phone.via)) : '');
+  const meta = [];
+  if (phone.vw) meta.push(phone.vw + '×' + phone.vh);
+  meta.push(Math.round(fps) + ' fps');
+  meta.push('H.264');
+  $('meta').textContent = meta.join(' · ');
+  $('ctrlWarn').textContent = phone.control === false ? T.ctrlWarn : '';
+}
+setInterval(() => { fps = frames; frames = 0; if (phone.online) setHeader(); }, 1000);
+
+// ================================================================ 解碼 (WebCodecs 硬體解碼)
+function codecFromSps(data) {
+  // 找 SPS (NAL type 7)，從 profile/level 組出 avc1.PPCCLL
+  for (let i = 0; i + 7 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3] & 0x1f) === 7) {
+      const h = b => b.toString(16).padStart(2, '0');
+      return 'avc1.' + h(data[i + 4]) + h(data[i + 5]) + h(data[i + 6]);
+    }
+  }
+  return null;
+}
+function resetDecoder() {
+  if (decoder && decoder.state !== 'closed') { try { decoder.close(); } catch (e) {} }
+  decoder = null;
+  codecStr = null;
+  primed = false;
+  settled = false;
+}
+// gap：距離上次要求不到 gap 毫秒就不再送 (轉送端與手機都不限流，這裡不能每格都要)
+let lastKeyAt = 0;
+function requestKey(gap = 0) {
+  const now = performance.now();
+  if (now - lastKeyAt < gap) return;
+  if (ws && ws.readyState === 1) { lastKeyAt = now; ws.send(JSON.stringify({ t: 'key' })); }
+}
+// 解碼器連續出錯 (沒有可用的 H.264 解碼器)：不要無限要求關鍵影格，改顯示錯誤
+const MAX_DEC_ERRORS = 5;
+let decErrors = 0, decBroken = false;
+function decodeFailed() {
+  resetDecoder();
+  if (++decErrors >= MAX_DEC_ERRORS) {
+    decBroken = true;
+    showWait(T.noCodecHead, [T.noCodec], { err: true });
+    return;
+  }
+  requestKey();
+}
+const DECODE_QUEUE_MAX = 3;   // 解碼佇列超過幾格就丟掉積壓、從下一個關鍵影格重來 (延遲不累積)
+function onFrame(buf) {
+  const u8 = new Uint8Array(buf);
+  if (u8.length < 10) return;
+  const key = (u8[0] & 1) === 1;
+  let ts = 0;
+  for (let i = 1; i < 9; i++) ts = ts * 256 + u8[i];
+  const data = u8.subarray(9);
+  if (u8[0] & 2) { onAudioPacket(data, ts); return; }   // v2.4：手機的聲音
+  if (decBroken) return;
+  if (!decoder) {
+    if (!key) { requestKey(1000); return; }   // 等關鍵影格中：要求遺失時每秒補要一次
+    codecStr = codecFromSps(data) || 'avc1.42E01F';
+    const dec = decoder = new VideoDecoder({
+      output: frame => {
+        if (decoder === dec && !primed) { primed = true; primedAt = performance.now(); }
+        if (cv.width !== frame.displayWidth || cv.height !== frame.displayHeight) {
+          cv.width = frame.displayWidth; cv.height = frame.displayHeight;
+        }
+        ctx.drawImage(frame, 0, 0);
+        frame.close();
+        frames++; decErrors = 0;
+        if (cv.style.display !== 'block') { cv.style.display = 'block'; $('wait').style.display = 'none'; kbd.focus(); }
+      },
+      error: e => { console.warn('解碼錯誤', e); decodeFailed(); },
+    });
+    try {
+      // no-preference：有硬體解碼就用，沒有 (VM、遠端桌面、驅動問題) 也能退回軟體解碼
+      decoder.configure({ codec: codecStr, optimizeForLatency: true, hardwareAcceleration: 'no-preference' });
+    } catch (e) { decodeFailed(); return; }
+  } else if (key) {
+    // 旋轉螢幕後 SPS 會改變，重新設定解碼器
+    const c = codecFromSps(data);
+    if (c && c !== codecStr) { resetDecoder(); return onFrame(buf); }
+  }
+  // 還在設定 / 消化設定期間積壓的解碼器不檢查，否則會「重設 → 要關鍵格 → 新解碼器又在設定中 → 又重設」一直黑畫面
+  const qs = decoder.decodeQueueSize;
+  if (primed && !settled && (qs <= DECODE_QUEUE_MAX || performance.now() - primedAt > SETTLE_MS)) settled = true;
+  if (settled && qs > DECODE_QUEUE_MAX) {
+    // 跟不上就跳到最新：這格若是關鍵影格就直接從它重來，否則丟掉並要求關鍵影格 (最多每 0.5 秒一次)
+    resetDecoder();
+    if (key) return onFrame(buf);
+    requestKey(500); return;
+  }
+  try {
+    decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data }));
+  } catch (e) { decodeFailed(); }
+}
+
+// ================================================================ 聲音 (v2.4)
+// 喇叭開關送 {"t":"audio","on"} 給電腦端轉送器：有任何觀看頁開著，手機才錄音。
+// 封包 [0x02][pts 8B][Opus 或 AAC] → WebCodecs AudioDecoder → AudioContext 排程 (保留約 80ms，超前 300ms 就丟掉追上)
+const AUDIO_LEAD = 0.08, AUDIO_MAX_LAG = 0.3;
+const pa = { on: false, ctx: null, dec: null, next: 0, gain: null, vol: 1 };
+try { pa.on = localStorage.getItem('pd_phone_audio') === '1'; } catch (e) {}
+try { const v = parseFloat(localStorage.getItem('pd_phone_audio_vol')); if (v >= 0 && v <= 2) pa.vol = v; } catch (e) {}
+const AUDIO_WHY = { off: '手機 App 設定裡關閉了聲音分享', denied: '手機沒有給錄音權限 (到 App 設定重新打開聲音分享)',
+  unsupported: '手機的 Android 版本太舊 (需要 10 以上)', error: '手機擷取聲音失敗' };
+function paCtx() {
+  if (!pa.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { pa.ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 }); } catch (e) { try { pa.ctx = new AC(); } catch (e2) { return null; } }
+  }
+  if (!pa.gain) { pa.gain = pa.ctx.createGain(); pa.gain.gain.value = pa.vol; pa.gain.connect(pa.ctx.destination); }
+  if (pa.ctx.state === 'suspended') pa.ctx.resume().catch(() => {});
+  return pa.ctx;
+}
+function paReset() {
+  const d = pa.dec; pa.dec = null; pa.next = 0;
+  if (d && d.state !== 'closed') { try { d.close(); } catch (e) {} }
+}
+function b64bytes(s) { try { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); } catch (e) { return null; } }
+function paPlay(ad) {
+  const c = pa.ctx;
+  if (!c || !pa.on) { ad.close(); return; }
+  const n = ad.numberOfFrames, ch = ad.numberOfChannels;
+  let buf;
+  try {
+    buf = c.createBuffer(ch, n, ad.sampleRate);
+    for (let i = 0; i < ch; i++) {
+      const f = new Float32Array(n);
+      ad.copyTo(f, { planeIndex: i, format: 'f32-planar' });
+      buf.copyToChannel(f, i);
+    }
+  } catch (e) { ad.close(); return; }
+  ad.close();
+  const now = c.currentTime;
+  if (pa.next < now + 0.01 || pa.next > now + AUDIO_MAX_LAG) pa.next = now + AUDIO_LEAD;
+  const src = c.createBufferSource();
+  src.buffer = buf; src.connect(pa.gain || c.destination); src.start(pa.next);
+  pa.next += buf.duration;
+}
+function onAudioPacket(data, ts) {
+  if (!pa.on || !('AudioDecoder' in window) || !paCtx()) return;
+  if (!pa.dec) {
+    const conf = { sampleRate: 48000, numberOfChannels: 2, codec: 'opus' };
+    if (phone.acodec === 'aac') {
+      conf.codec = 'mp4a.40.2';
+      const d = phone.acfg ? b64bytes(phone.acfg) : null;
+      if (d) conf.description = d;
+    }
+    const dec = new AudioDecoder({
+      output: ad => { if (dec === pa.dec) paPlay(ad); else ad.close(); },
+      error: e => { if (dec !== pa.dec) return; console.warn('聲音解碼錯誤', e); paReset(); },
+    });
+    try { dec.configure(conf); } catch (e) { return; }
+    pa.dec = dec;
+  }
+  if (pa.dec.decodeQueueSize > 10) { paReset(); return; }
+  try { pa.dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: ts, data })); } catch (e) { paReset(); }
+}
+function sendAudioState() { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'audio', on: pa.on })); }
+function renderAudio() {
+  const b = $('sndBtn');
+  const st = phone.online ? phone.audio : undefined;      // 舊版 App 不回報 → 不顯示
+  b.hidden = !st;
+  if (!st) { $('volBox').hidden = true; $('volBox').style.display = 'none'; return; }
+  const ok = st === 'ok';
+  b.disabled = !ok;
+  b.textContent = !ok ? '🔇 沒有聲音' : pa.on ? '🔊 聲音' : '🔇 聲音';
+  b.title = ok ? (pa.on ? '關掉手機的聲音' : '播放手機的聲音') : (AUDIO_WHY[st] || '');
+  b.setAttribute('aria-pressed', ok && pa.on ? 'true' : 'false');
+  const pct = Math.round(pa.vol * 100);
+  $('volBox').hidden = !ok;
+  $('volBox').style.display = ok ? 'inline-flex' : 'none';
+  if (document.activeElement !== $('volRange')) $('volRange').value = String(pct);
+  $('volVal').textContent = pct + '%';
+}
+$('volRange').oninput = () => {
+  pa.vol = Math.max(0, Math.min(2, +$('volRange').value / 100));
+  try { localStorage.setItem('pd_phone_audio_vol', String(pa.vol)); } catch (e) {}
+  if (pa.gain) pa.gain.gain.value = pa.vol;
+  renderAudio();
+};
+$('sndBtn').onclick = () => {
+  pa.on = !pa.on;
+  try { localStorage.setItem('pd_phone_audio', pa.on ? '1' : '0'); } catch (e) {}
+  if (pa.on) paCtx(); else paReset();
+  renderAudio();
+  sendAudioState();
+};
+document.addEventListener('pointerdown', () => { if (pa.on && pa.ctx && pa.ctx.state === 'suspended') pa.ctx.resume().catch(() => {}); },
+  { capture: true, passive: true });
+document.addEventListener('keydown', () => { if (pa.on && pa.ctx && pa.ctx.state === 'suspended') pa.ctx.resume().catch(() => {}); },
+  { capture: true, passive: true });
+
+// ================================================================ 連線 (斷線退避重連 1.5 → 15 秒)
+let retryTimer = null, delay = 1500, failsNoOpen = 0;
+async function checkKey() {
+  // WebSocket 被拒時看不出原因，改打一次 API 判斷金鑰是否有效
+  try {
+    const r = await fetch('/api/config', { headers: { 'X-PD-Key': KEY }, cache: 'no-store', credentials: 'omit' });
+    if (r.status === 401) { fatal('unauth'); return false; }
+    if (r.status === 429) { fatal('limited'); return false; }
+  } catch (e) {}
+  return true;
+}
+function connect() {
+  if (stopped) return;
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  let opened = false;
+  ws = new WebSocket(`${proto}://${location.host}/api/phone/ws?role=viewer&key=${encodeURIComponent(KEY)}`);
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { opened = true; delay = 1500; failsNoOpen = 0; if (!phone.online) waitDefault(); sendAudioState(); };
+  ws.onmessage = e => {
+    if (typeof e.data !== 'string') return onFrame(e.data);
+    let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+    if (m && m.t === 'phone') {
+      const sizeChanged = phone.vw !== m.vw || phone.vh !== m.vh;
+      if (phone.acodec !== m.acodec || phone.acfg !== m.acfg) paReset();   // 手機換了聲音編碼器
+      phone = m;
+      renderAudio();
+      if (!m.online) { resetDecoder(); decErrors = 0; decBroken = false; }
+      else if (sizeChanged && decoder) { resetDecoder(); requestKey(); }
+      setHeader();
+    }
+  };
+  ws.onclose = async () => {
+    phone = { online: false }; resetDecoder(); paReset(); setHeader(); renderAudio();
+    if (stopped) return;
+    if (!opened && ++failsNoOpen >= 3 && !(await checkKey())) return;
+    const wait = delay;
+    delay = Math.min(15000, Math.round(delay * 1.8));
+    waitDefault(T.reconnecting(Math.round(wait / 1000)));
+    retryTimer = setTimeout(connect, wait);
+  };
+}
+window.addEventListener('online', () => { if (!stopped && retryTimer && (!ws || ws.readyState === 3)) { clearTimeout(retryTimer); delay = 1500; connect(); } });
+
+if (!KEY) {
+  stopped = true;
+  showWait(T.nokeyHead, [T.nokey], { err: true });
+} else if (!('VideoDecoder' in window)) {
+  stopped = true;
+  showWait(T.noCodecHead, [T.noCodec], { err: true });
+} else {
+  waitDefault();
+  connect();
+}
+
+// ================================================================ 控制
+function send(o) { if (ws && ws.readyState === 1 && phone.online) ws.send(JSON.stringify(o)); }
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  return [Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1), Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1)];
+}
+const round = v => Math.round(v * 10000) / 10000;
+
+// 左鍵：按下到放開記錄成一個手勢 (點擊 / 長按 / 滑動由手機判斷)
+let stroke = null;
+cv.addEventListener('mousedown', e => {
+  e.preventDefault();
+  kbd.focus();  // 鍵盤輸入交給隱藏的輸入框 (才能用中文輸入法)
+  if (e.button === 2) { send({ t: 'global', action: 'back' }); return; }
+  if (e.button === 1) { send({ t: 'global', action: 'home' }); return; }
+  if (e.button !== 0) return;
+  const [x, y] = pos(e);
+  stroke = { t0: performance.now(), pts: [[round(x), round(y), 0]], last: 0 };
+});
+window.addEventListener('mousemove', e => {
+  if (!stroke) return;
+  const t = Math.round(performance.now() - stroke.t0);
+  if (t - stroke.last < 16 || stroke.pts.length > 300) return;
+  const [x, y] = pos(e);
+  stroke.pts.push([round(x), round(y), t]);
+  stroke.last = t;
+});
+function endStroke(e) {
+  if (!stroke) return;
+  const lastPt = stroke.pts[stroke.pts.length - 1];
+  const [x, y] = e ? pos(e) : [lastPt[0], lastPt[1]];
+  stroke.pts.push([round(x), round(y), Math.round(performance.now() - stroke.t0)]);
+  send({ t: 'gesture', pts: stroke.pts });
+  stroke = null;
+}
+window.addEventListener('mouseup', e => { if (e.button === 0) endStroke(e); });
+window.addEventListener('blur', () => endStroke(null));  // 拖曳中切走視窗也要結束手勢
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('auxclick', e => e.preventDefault());
+
+let wheelAcc = 0, wheelTimer = null, wheelPos = null;
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  wheelAcc += e.deltaY; wheelPos = pos(e);
+  if (!wheelTimer) wheelTimer = setTimeout(() => {
+    if (wheelAcc) send({ t: 'scroll', x: wheelPos[0], y: wheelPos[1], dy: Math.sign(wheelAcc) });
+    wheelAcc = 0; wheelTimer = null;
+  }, 120);
+}, { passive: false });
+
+// 鍵盤：打字直接輸入到手機目前的輸入框 (支援中文輸入法)
+const kbd = $('kbd');
+let composing = false;
+kbd.addEventListener('compositionstart', () => { composing = true; });
+kbd.addEventListener('compositionend', e => { composing = false; if (e.data) send({ t: 'text', text: e.data }); kbd.value = ''; });
+kbd.addEventListener('input', e => {
+  if (composing) return;
+  if (e.data) send({ t: 'text', text: e.data });
+  kbd.value = '';
+});
+kbd.addEventListener('keydown', e => {
+  if (composing || e.isComposing) return;
+  if (e.ctrlKey && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteText(); return; }
+  if (e.key === 'Backspace' || e.key === 'Enter') { e.preventDefault(); send({ t: 'keypress', k: e.key }); }
+  else if (e.key === 'Escape') { e.preventDefault(); send({ t: 'global', action: 'back' }); }
+});
+
+async function pasteText() {
+  let t = null;
+  try { t = await navigator.clipboard.readText(); }
+  catch (e) { t = prompt(T.pastePrompt); }
+  if (t) send({ t: 'text', text: t });
+  kbd.focus();
+}
+$('pasteBtn').onclick = pasteText;
+document.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => { send({ t: 'global', action: b.dataset.g }); kbd.focus(); }; });
+$('fsBtn').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+};
+</script>
+</body>
+</html>

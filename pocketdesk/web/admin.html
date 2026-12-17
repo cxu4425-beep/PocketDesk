@@ -1,0 +1,1078 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f1013">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<title>PocketDesk 控制台</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1013; --card: #17181c; --card2: #1e2025; --line: #2a2c33; --text: #eceef2; --muted: #9a9ca6;
+    --faint: #6f717b; --btn: #2c2e35; --btn-hi: #383b44; --accent: #2f7cf6; --accent-hi: #4a8ef8;
+    --ok: #34c759; --p2p: #0a84ff; --warn: #ff9f0a; --bad: #ff453a;
+    --radius: 14px; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+               font: 15px/1.55 -apple-system, "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+  body { min-height: 100vh; padding: 0 16px calc(32px + env(safe-area-inset-bottom)); }
+  [hidden] { display: none !important; }
+  a { color: var(--accent-hi); }
+  h1, h2, h3 { margin: 0; }
+  button, .btn { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 10px;
+                 padding: 9px 14px; min-height: 44px; cursor: pointer; display: inline-flex; align-items: center;
+                 justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; }
+  button:hover, .btn:hover { background: var(--btn-hi); }
+  button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary, .btn.primary { background: var(--accent); }
+  button.primary:hover, .btn.primary:hover { background: var(--accent-hi); }
+  button.danger { background: #4a1f1f; color: #ffb4ae; }
+  button.danger:hover { background: #5c2626; }
+  button.small { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header.top { display: flex; align-items: center; gap: 12px; padding: 18px 0 14px; }
+  header.top img { width: 36px; height: 36px; border-radius: 9px; }
+  header.top h1 { font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .pill { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+          background: var(--card2); font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; display: inline-block; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .dot.p2p { background: var(--p2p); } .dot.off { background: var(--faint); }
+  .dot.pulse { animation: pulse 1.4s infinite; }
+
+  .banner { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px;
+            margin-bottom: 12px; font-size: 14px; border: 1px solid; }
+  .banner > span { flex: 1 1 240px; }
+  .banner.bad { background: #2a1416; border-color: #5a2328; color: #ffc9c4; }
+  .banner.warn { background: #2a2010; border-color: #5a4318; color: #ffdca3; }
+  .banner.info { background: #121d2e; border-color: #23406b; color: #bcd6ff; }
+
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; min-width: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .card > h2 { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .card > h2 .count { background: var(--card2); color: var(--muted); border-radius: 999px; padding: 0 9px; font-size: 12px; font-weight: 600; }
+  .card > h2 .act { margin-left: auto; }
+
+  /* 配對 */
+  .pair { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+  .qrbox { width: 168px; height: 168px; background: #fff; border-radius: 12px; padding: 8px; flex: none;
+           display: flex; align-items: center; justify-content: center; color: #555; font-size: 12px; }
+  .qrbox img { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
+  .pairinfo { flex: 1 1 200px; min-width: 0; }
+  .code { font-family: var(--mono); font-size: clamp(22px, 5.4vw, 30px); font-weight: 700; letter-spacing: 2px;
+          color: #fff; word-break: break-all; margin: 4px 0 10px; -webkit-user-select: all; user-select: all; }
+  .steps { margin: 12px 0 0; padding-left: 1.3em; color: var(--muted); font-size: 13px; }
+  .btnrow { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* 狀態清單 */
+  dl.kv { margin: 0; display: grid; grid-template-columns: 6.5em 1fr; gap: 10px 12px; font-size: 14px; }
+  dl.kv dt { color: var(--muted); }
+  dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mono { font-family: var(--mono); font-size: 13px; }
+  .fp { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .linkbtn { background: none; color: var(--accent-hi); padding: 0 4px; min-height: 28px; font-size: 13px; }
+  .linkbtn:hover { background: none; text-decoration: underline; }
+  ul.urls { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+
+  /* 裝置 */
+  .sessions { display: grid; gap: 8px; }
+  .sess { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; background: var(--card2);
+          border-radius: 12px; padding: 12px 14px; }
+  .sess .ico { font-size: 22px; grid-row: span 2; }
+  .sess .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess .meta { color: var(--muted); font-size: 13px; grid-column: 2; overflow-wrap: anywhere; }
+  .sess button { grid-row: 1 / span 2; grid-column: 3; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #263248; color: #b7cdf5;
+         margin-left: 6px; vertical-align: 1px; font-weight: 500; }
+  .tag.fb { background: #3a2c14; color: #ffd28a; }
+  .tag.st { background: #1d3a2b; color: #9fe2b8; }
+  .tag.virt { background: #3a2c14; color: #ffd28a; }
+  .tag.excl { background: #3a1d22; color: #ffb3bd; }
+  .sess .why { color: var(--warn); font-size: 12px; grid-column: 2; overflow-wrap: anywhere; }
+  ul.ifaces li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .empty { color: var(--muted); font-size: 14px; padding: 14px; text-align: center; background: var(--card2); border-radius: 12px; }
+  .phone { margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px;
+           border-radius: 12px; border: 1px dashed var(--line); }
+  .phone > span { flex: 1 1 200px; }
+
+  /* 設定 */
+  .set { display: grid; gap: 2px; }
+  .opt { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .opt:last-child { border-bottom: 0; }
+  .opt .txt { flex: 1; min-width: 0; }
+  .opt .txt label, .opt .txt .lbl { display: block; font-size: 14px; }
+  .opt .txt .sub { font-size: 12px; }
+  input.switch { appearance: none; -webkit-appearance: none; width: 46px; height: 28px; border-radius: 999px; background: #3a3c44;
+                 position: relative; cursor: pointer; flex: none; margin: 0; transition: background .15s; }
+  input.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+                        background: #fff; transition: transform .15s; }
+  input.switch:checked { background: var(--accent); }
+  input.switch:checked::after { transform: translateX(18px); }
+  input.switch:disabled { opacity: .5; }
+  select, input[type=text], input[type=number], input[type=password], input[type=url] {
+    font: inherit; color: var(--text); background: #101115; border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 10px; min-height: 40px; max-width: 100%; }
+  select { min-width: 140px; }
+  .field { display: grid; gap: 4px; margin-bottom: 10px; }
+  .field label { font-size: 13px; color: var(--muted); }
+  .field input { width: 100%; }
+  .fields2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  summary { cursor: pointer; padding: 8px 0; font-size: 14px; color: var(--muted); }
+  details[open] summary { color: var(--text); margin-bottom: 8px; }
+  .provs { display: grid; gap: 8px; margin: 0 0 10px; }
+  .prov { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line);
+          border-radius: 10px; cursor: pointer; font-size: 14px; }
+  .prov:has(input:checked) { border-color: var(--accent); }
+  .prov input { margin: 4px 0 0; accent-color: var(--accent); flex: none; }
+
+  /* 工具 */
+  .tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 8px; }
+  .tools > * { justify-content: flex-start; }
+  footer.foot { text-align: center; color: var(--faint); font-size: 12px; margin-top: 22px; }
+
+  dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 16px; padding: 20px;
+           width: min(440px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h3 { font-size: 17px; margin-bottom: 8px; }
+  dialog p { color: var(--muted); margin: 0 0 18px; white-space: pre-line; }
+  dialog .btnrow { justify-content: flex-end; }
+
+  #gate { position: fixed; inset: 0; z-index: 30; background: rgba(8,8,10,.94); display: flex; align-items: center;
+          justify-content: center; padding: 20px; }
+  #gate .card { max-width: 420px; text-align: center; }
+  #gate .icon { font-size: 40px; }
+  #gate h2 { font-size: 19px; margin: 10px 0 8px; }
+  #gate p { color: var(--muted); margin: 0; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+           background: #2a2c33; color: var(--text); padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 40;
+           box-shadow: 0 8px 28px rgba(0,0,0,.5); opacity: 0; transition: opacity .2s; pointer-events: none;
+           max-width: calc(100vw - 32px); text-align: center; }
+  #toast.show { opacity: 1; }
+  #toast.err { background: #4a1f1f; }
+
+  @keyframes pulse { 50% { opacity: .35; } }
+  @media (max-width: 480px) {
+    dl.kv { grid-template-columns: 1fr; gap: 2px 0; }
+    dl.kv dd { margin-bottom: 8px; }
+    .fields2 { grid-template-columns: 1fr; }
+    .qrbox { width: 148px; height: 148px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <img src="/static/icon.svg" alt="" width="36" height="36">
+    <div>
+      <h1>PocketDesk 隨身桌面</h1>
+      <div class="sub" id="hdrSub">控制台</div>
+    </div>
+    <span class="pill" id="hostPill" role="status" aria-live="polite"><span class="dot pulse"></span><span>載入中…</span></span>
+  </header>
+
+  <div id="offBanner" class="banner bad" role="alert" hidden><span id="offText">主機沒有回應，正在重試…</span></div>
+  <div id="restartBanner" class="banner warn" hidden>
+    <span>部分設定（連接埠）需要重新啟動 PocketDesk 才會生效。</span>
+    <button type="button" class="small" id="restartNow">立即重新啟動</button>
+  </div>
+  <div id="cfBanner" class="banner info" hidden>
+    <span>這台電腦還沒有 cloudflared。開啟「外網連線」時會自動下載（約 50 MB）；也可以關閉外網，只在同一個區網內使用。</span>
+  </div>
+
+  <main class="grid">
+    <!-- 配對 -->
+    <section class="card" aria-labelledby="hPair">
+      <h2 id="hPair">📲 配對手機</h2>
+      <div class="pair">
+        <div class="qrbox" id="qrBox"><img id="qr" alt="配對 QR Code" hidden><span id="qrMsg">QR Code 載入中…</span></div>
+        <div class="pairinfo">
+          <div class="sub">配對碼</div>
+          <div class="code" id="pairCode" aria-label="配對碼">—</div>
+          <div class="btnrow">
+            <button type="button" id="copyCode">📋 複製配對碼</button>
+            <button type="button" class="danger" id="resetPair">重設配對碼</button>
+          </div>
+        </div>
+      </div>
+      <ol class="steps">
+        <li>在手機安裝並打開「PocketDesk 隨身桌面」App。</li>
+        <li>點「新增電腦」，掃描左邊的 QR Code，或輸入配對碼。</li>
+        <li>之後在家裡或外面，App 都會自動找到這台電腦。</li>
+      </ol>
+    </section>
+
+    <!-- 連線狀態 -->
+    <section class="card" aria-labelledby="hStatus">
+      <h2 id="hStatus">🌐 連線狀態</h2>
+      <dl class="kv">
+        <dt>區網</dt>
+        <dd><ul class="urls" id="lanList"><li class="sub">—</li></ul></dd>
+        <dt id="ifDt" hidden>網路介面</dt>
+        <dd id="ifDd" hidden><ul class="urls ifaces" id="ifList"></ul></dd>
+        <dt>外網</dt>
+        <dd><div class="line"><span class="dot" id="tunDot"></span><span id="tunText">—</span></div>
+            <div class="line" id="tunUrlRow" hidden><span class="mono" id="tunUrl"></span>
+              <button type="button" class="linkbtn" data-copy-from="tunUrl">複製</button></div></dd>
+        <dt>位置發布</dt>
+        <dd><div class="line"><span class="dot" id="pubDot"></span><span id="pubText">—</span></div></dd>
+        <dt>TURN 中繼</dt>
+        <dd><div class="line"><span class="dot" id="turnDot"></span><span id="turnText">—</span></div></dd>
+        <dt>憑證指紋</dt>
+        <dd><div class="fp" id="fp">—</div>
+            <button type="button" class="linkbtn" data-copy-from="fp">複製指紋</button></dd>
+        <dt id="portsDt" hidden>連接埠</dt>
+        <dd id="portsDd" hidden class="sub"></dd>
+      </dl>
+    </section>
+
+    <!-- 連線中的裝置 -->
+    <section class="card wide" aria-labelledby="hSess">
+      <h2 id="hSess">💻 連線中的裝置 <span class="count" id="sessCount">0</span>
+        <button type="button" class="danger small act" id="kickAll" disabled>全部中斷</button></h2>
+      <div class="sessions" id="sessList" aria-live="polite"><div class="empty">目前沒有裝置連線</div></div>
+      <div class="phone">
+        <span id="phoneText">📱 手機畫面分享：未分享</span>
+        <a class="btn" id="phoneLink" target="_blank" rel="noopener noreferrer" href="#">看手機畫面</a>
+      </div>
+    </section>
+
+    <!-- 設定 -->
+    <section class="card" aria-labelledby="hSet">
+      <h2 id="hSet">⚙️ 設定</h2>
+      <div class="set">
+        <div class="opt"><div class="txt"><label for="s_allow_control">允許遠端控制</label>
+          <div class="sub">關閉後，手機只能看畫面、不能操作</div></div>
+          <input type="checkbox" class="switch" id="s_allow_control" data-key="allow_control"></div>
+        <div class="opt"><div class="txt"><label for="s_share_audio">分享電腦的聲音</label>
+          <div class="sub">手機觀看時按喇叭按鈕就能聽到電腦播放的聲音；關閉後完全不擷取聲音</div></div>
+          <input type="checkbox" class="switch" id="s_share_audio" data-key="share_audio"></div>
+        <div class="opt"><div class="txt"><label for="s_internet">外網連線</label>
+          <div class="sub">經由 Cloudflare 通道，讓不在同一個網路的手機也能連線</div></div>
+          <input type="checkbox" class="switch" id="s_internet" data-key="internet"></div>
+        <div class="opt"><div class="txt"><label for="s_monitor">分享的螢幕</label></div>
+          <select id="s_monitor" data-key="monitor" data-num="1"></select></div>
+        <div class="opt"><div class="txt"><label for="s_quality">畫質</label>
+          <div class="sub">流暢適合大多數情況；省流量給行動網路；清晰適合看小字</div></div>
+          <select id="s_quality" data-key="quality">
+            <option value="smooth">省流量 · 720p 30fps</option>
+            <option value="balanced">流暢 · 720p 60fps（建議）</option>
+            <option value="sharp">清晰 · 1080p 30fps</option>
+          </select></div>
+        <div class="opt"><div class="txt"><label for="s_fps">每秒畫格數 (FPS)</label>
+          <div class="sub">通常選「跟隨畫質」；固定值會覆寫畫質的 fps</div></div>
+          <select id="s_fps" data-key="fps" data-num="1"></select></div>
+        <div class="opt"><div class="txt"><label for="s_show_indicator">連線提示視窗</label>
+          <div class="sub">有人連線時，在螢幕上方顯示提示與「中斷連線」按鈕</div></div>
+          <input type="checkbox" class="switch" id="s_show_indicator" data-key="show_indicator"></div>
+        <div class="opt"><div class="txt"><label for="s_notify_on_connect">連線通知</label>
+          <div class="sub">裝置連線、收到檔案時顯示系統通知</div></div>
+          <input type="checkbox" class="switch" id="s_notify_on_connect" data-key="notify_on_connect"></div>
+        <div class="opt"><div class="txt"><label for="s_autostart">開機自動啟動</label></div>
+          <input type="checkbox" class="switch" id="s_autostart" data-key="autostart"></div>
+      </div>
+
+      <details id="cfBox">
+        <summary>TURN 中繼（建議，行動網路更順）</summary>
+        <p class="sub" style="margin-top:0">手機在行動網路時常打不通 P2P 直連。設定 TURN 中繼後，畫面改由中繼伺服器轉送（內容仍是加密的），不必退回較慢的通道。選一個供應商設定即可：</p>
+        <div class="provs" role="radiogroup" aria-label="TURN 供應商">
+          <label class="prov"><input type="radio" name="turnProv" value="metered" checked>
+            <span>Open Relay（Metered，免費 20GB/月，不用信用卡）</span></label>
+          <label class="prov"><input type="radio" name="turnProv" value="cloudflare">
+            <span>Cloudflare（每月 1000GB 免費，需綁信用卡）</span></label>
+        </div>
+        <div class="line"><span class="dot" id="cfDot"></span><span id="cfText">—</span></div>
+        <p class="sub" id="turnActive" style="margin:4px 0 12px">—</p>
+
+        <div id="pMetered">
+        <ol class="steps" style="margin:0 0 12px">
+          <li>到 <a href="https://dashboard.metered.ca/signup?tool=turnserver" target="_blank" rel="noopener noreferrer">Metered 註冊頁</a> 免費註冊（不用信用卡），建立 App 時取一個名稱。</li>
+          <li>登入後在「TURN Server」頁面找到 App 網址 <span class="mono">名稱.metered.live</span> 與 <b>API Key</b>（沒有就按建立）。</li>
+          <li>把 App 名稱（只填 <span class="mono">名稱</span> 那段）與 API Key 貼到下面，按「儲存」再按「測試」。</li>
+        </ol>
+        <div class="field"><label for="s_metered_app">App 名稱（<span class="mono">名稱.metered.live</span> 的「名稱」）</label>
+          <input type="text" id="s_metered_app" data-key="metered_app" maxlength="100" placeholder="例如 mydesk" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+        <div class="field"><label for="s_metered_key">API Key</label>
+          <input type="password" id="s_metered_key" data-key="metered_key" maxlength="256" placeholder="留空表示不變更" autocomplete="new-password"></div>
+        <div class="btnrow">
+          <button type="button" class="primary" id="mSave">儲存</button>
+          <button type="button" id="mTest">測試</button>
+          <button type="button" class="danger" id="mClear">清除</button>
+        </div>
+        <p class="sub" style="margin:10px 0 0">API Key 只會存在這台電腦，不會顯示在控制台或日誌；手機只會在加密的位置資訊裡收到 TURN 帳密。Open Relay 只轉送已加密（DTLS）的畫面，看不到內容。</p>
+        </div>
+
+        <div id="pCloudflare" hidden>
+        <ol class="steps" style="margin:0 0 12px">
+          <li>登入（或免費註冊）<a href="https://dash.cloudflare.com/?to=/:account/calls" target="_blank" rel="noopener noreferrer">Cloudflare 控制台 › Realtime</a>。</li>
+          <li>在「TURN Server」建立一組 TURN 金鑰（Create）。</li>
+          <li>把顯示的 <b>Turn Token ID</b> 與 <b>API Token</b> 貼到下面，按「儲存」再按「測試」。</li>
+        </ol>
+        <div class="field"><label for="s_cf_turn_key_id">Turn Token ID（金鑰 ID）</label>
+          <input type="text" id="s_cf_turn_key_id" data-key="cf_turn_key_id" maxlength="128" autocomplete="off" spellcheck="false"></div>
+        <div class="field"><label for="s_cf_turn_token">API Token</label>
+          <input type="password" id="s_cf_turn_token" data-key="cf_turn_token" maxlength="512" placeholder="留空表示不變更" autocomplete="new-password"></div>
+        <div class="btnrow">
+          <button type="button" class="primary" id="cfSave">儲存</button>
+          <button type="button" id="cfTest">測試</button>
+          <button type="button" class="danger" id="cfClear">移除</button>
+        </div>
+        <p class="sub" style="margin:10px 0 0">API Token 只會存在這台電腦，不會顯示在控制台或日誌；手機只會收到加密的臨時憑證（24 小時有效）。</p>
+        </div>
+        <p class="sub" style="margin:10px 0 0">兩個都設定時優先使用 Cloudflare。</p>
+      </details>
+
+      <details id="turnBox">
+        <summary>自訂 TURN 伺服器（進階）</summary>
+        <p class="sub" style="margin-top:0">已有自己的 TURN 伺服器時才需要設定；一般請用上面的 TURN 中繼。</p>
+        <div class="field"><label for="s_turn_url">網址</label>
+          <input type="text" id="s_turn_url" data-key="turn_url" placeholder="turn:turn.example.com:3478" autocomplete="off" spellcheck="false"></div>
+        <div class="fields2">
+          <div class="field"><label for="s_turn_user">使用者名稱</label>
+            <input type="text" id="s_turn_user" data-key="turn_user" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="s_turn_pass">密碼</label>
+            <input type="password" id="s_turn_pass" data-key="turn_pass" placeholder="留空表示不變更" autocomplete="new-password"></div>
+        </div>
+        <div class="btnrow"><button type="button" class="primary" id="turnSave">儲存 TURN 設定</button></div>
+      </details>
+
+      <details id="advBox">
+        <summary>進階</summary>
+        <div class="field"><label for="s_device_name">電腦名稱（顯示在 App 裡）</label>
+          <input type="text" id="s_device_name" data-key="device_name" maxlength="64" autocomplete="off"></div>
+        <div class="fields2">
+          <div class="field"><label for="s_local_port">本機連接埠</label>
+            <input type="number" id="s_local_port" data-key="local_port" min="1024" max="65535" inputmode="numeric"></div>
+          <div class="field"><label for="s_lan_port">區網連接埠 (HTTPS)</label>
+            <input type="number" id="s_lan_port" data-key="lan_port" min="1024" max="65535" inputmode="numeric"></div>
+        </div>
+        <p class="sub" style="margin-top:0">變更連接埠需要重新啟動 PocketDesk。</p>
+        <div class="btnrow"><button type="button" class="primary" id="advSave">儲存</button></div>
+      </details>
+    </section>
+
+    <!-- 工具 -->
+    <section class="card" aria-labelledby="hTools">
+      <h2 id="hTools">🧰 工具</h2>
+      <div class="tools">
+        <a class="btn" id="phoneLink2" target="_blank" rel="noopener noreferrer" href="#">📱 看手機畫面</a>
+        <button type="button" data-action="open_downloads">📁 開啟下載資料夾</button>
+        <button type="button" data-action="open_logs">📄 開啟日誌</button>
+        <button type="button" data-action="create_shortcut">🖥 建立桌面捷徑</button>
+        <button type="button" data-action="restart">🔄 重新啟動</button>
+        <button type="button" class="danger" data-action="quit">⏻ 結束程式</button>
+      </div>
+      <p class="sub" style="margin:14px 0 0">收到的檔案存在「下載 › PocketDesk」。關閉這個分頁不會結束程式，PocketDesk 會繼續在系統匣執行。</p>
+    </section>
+  </main>
+  <footer class="foot" id="foot">PocketDesk 隨身桌面</footer>
+</div>
+
+<dialog id="confirmDlg" aria-labelledby="cfTitle" aria-describedby="cfText">
+  <h3 id="cfTitle"></h3>
+  <p id="cfText"></p>
+  <div class="btnrow">
+    <button type="button" id="cfCancel">取消</button>
+    <button type="button" id="cfOk" class="primary">確定</button>
+  </div>
+</dialog>
+<div id="gate" role="alertdialog" aria-modal="true" aria-labelledby="gateTitle" aria-describedby="gateText" hidden>
+  <div class="card"><div class="icon" id="gateIcon" aria-hidden="true"></div><h2 id="gateTitle"></h2><p id="gateText"></p></div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+// ================================================================ 字串 (集中，方便翻譯)
+const T = {
+  hostOk: '執行中', hostOff: '沒有回應', loading: '載入中…',
+  offline: '主機沒有回應，正在重試…', restarting: '正在重新啟動 PocketDesk…',
+  restartingMoved: '已改用新的埠重新啟動，控制台會在新分頁開啟，這個分頁可以關閉。', openNewAdmin: '開啟新的控制台',
+  tunnel: {
+    starting: ['warn', '啟動中…', true], downloading: ['warn', '正在下載 cloudflared…', true],
+    connected: ['ok', '已連線'], reconnecting: ['warn', '重新連線中…', true],
+    stopped: ['off', '已關閉'], disabled: ['off', '已關閉（只限區網）'],
+  },
+  tunnelErr: m => '錯誤：' + m,
+  pubOk: a => '已發布 · ' + a, pubFail: '發布失敗', pubLastOk: a => '（上次成功 ' + a + '）', pubNone: '尚未發布',
+  pubOff: '未啟用（離線模式）',
+  justNow: '剛剛', minAgo: n => n + ' 分鐘前', hrAgo: n => n + ' 小時前', dayAgo: n => n + ' 天前',
+  durMin: n => n < 1 ? '不到 1 分鐘' : n + ' 分鐘', durHr: (h, m) => h + ' 小時 ' + m + ' 分',
+  kind: { webrtc: 'WebRTC', stream: '串流', fallback: '備援 JPEG' },
+  sessMeta: (route, ip, dur) => [route, ip, '已連線 ' + dur].filter(Boolean).join(' · '),
+  // 客戶端回報「為何沒走 P2P 直連」
+  why: { ice_timeout: 'P2P 打不通（ICE 逾時）', failed: 'P2P 連線失敗', offer_error: 'WebRTC 交握失敗',
+         unsupported: '瀏覽器不支援 WebRTC' },
+  whyText: w => '未走直連：' + w,
+  virtIf: '虛擬網卡',
+  // v2.3：主機已把這個位址從區網網址排除 (手機不會白白探測)
+  excluded: { virtual: '已排除（虛擬網卡）' }, excludedOther: '已排除',
+  noSessions: '目前沒有裝置連線', unknownDevice: '未知裝置',
+  kick: '中斷', kickTitle: '中斷這個連線？',
+  kickText: d => `「${d}」會立即斷線。\n對方仍可用同一組配對重新連線；如果要完全阻止，請改用「重設配對碼」。`,
+  kickAllTitle: '中斷所有連線？', kickAllText: '所有正在連線的裝置都會立即斷線。',
+  kicked: '已中斷連線',
+  resetTitle: '重設配對碼？',
+  resetText: '會產生新的配對碼與存取金鑰：\n• 所有連線中的裝置會立即中斷\n• 已配對的手機都必須用新的配對碼重新加入\n此動作無法復原。',
+  resetOk: '重設', resetDone: '已產生新的配對碼',
+  monitor: m => `螢幕 ${m.index}${m.primary ? '（主螢幕）' : ''} — ${m.width}×${m.height}`,
+  phoneOn: (n, v) => `📱 ${n} 正在分享畫面` + (v ? `（經由${v}）` : ''), phoneOff: '📱 手機畫面分享：未分享',
+  saved: '已儲存', saveFail: m => '儲存失敗：' + m,
+  copied: '已複製', copyFail: '無法複製，請手動選取',
+  portBad: '連接埠必須是 1024 到 65535 之間的數字', nameBad: '電腦名稱不能空白', turnBad: 'TURN 網址必須以 turn: 或 turns: 開頭',
+  noChange: '沒有變更',
+  fpsFollow: '跟隨畫質', fpsFixed: v => '固定 ' + v + ' fps',
+  turnOff: '未設定（P2P 打不通時改走通道）', turnOk: '可用', turnWait: '取得憑證中…', turnErr: m => '錯誤：' + m,
+  turnExp: ts => {  // 臨時憑證到期時間 (主機會在到期前自動更新)
+    const d = new Date(ts * 1000);
+    if (isNaN(d)) return '';
+    const p = n => String(n).padStart(2, '0');
+    return ` · 憑證 ${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())} 前有效（自動更新）`;
+  },
+  cfKeyBad: 'Turn Token ID 只能是英文字母與數字', cfNeedToken: '第一次設定請同時填入 API Token',
+  cfTesting: '測試中…', cfTestOk: n => `TURN 可用（取得 ${n} 組伺服器）`, cfTestFail: m => 'TURN 測試失敗：' + m,
+  cfNotSet: '請先填入並儲存 Turn Token ID 與 API Token',
+  cfClearTitle: '移除 Cloudflare TURN？', cfClearText: '會刪除這台電腦上的 Turn Token ID 與 API Token。\n之後行動網路打不通 P2P 時，會改走 Cloudflare 通道。',
+  cfClearTextM: '會刪除這台電腦上的 Turn Token ID 與 API Token。\n之後改用已設定的 Open Relay（Metered）TURN 中繼。',
+  cfClearOk: '移除', cfCleared: '已移除 Cloudflare TURN',
+  provName: { metered: 'Open Relay', cloudflare: 'Cloudflare' },
+  turnUsing: n => '目前使用：' + n, turnNone: '目前沒有使用 TURN 中繼',
+  mAppBad: 'App 名稱只能是英文字母、數字與連字號（只填「名稱.metered.live」的名稱）',
+  mKeyBad: 'API Key 只能是英文字母、數字、- 與 _', mNeedKey: '第一次設定請同時填入 API Key',
+  mNeedApp: '請同時填入 App 名稱（「名稱.metered.live」的名稱）',
+  mNotSet: '請先填入並儲存 App 名稱與 API Key',
+  mCfFirst: '目前優先使用 Cloudflare TURN；要改用 Open Relay，請先在 Cloudflare 頁移除 Cloudflare 設定',
+  mClearTitle: '清除 Open Relay 設定？', mClearText: '會刪除這台電腦上的 App 名稱與 API Key。\n之後行動網路打不通 P2P 時，會改走 Cloudflare 通道（若有設定 Cloudflare TURN 則改用它）。',
+  mClearOk: '清除', mCleared: '已清除 Open Relay 設定',
+  actions: {
+    open_logs: ['已開啟日誌資料夾'], open_downloads: ['已開啟下載資料夾'], create_shortcut: ['已在桌面建立捷徑'],
+    restart: ['正在重新啟動…', '重新啟動 PocketDesk？', '所有連線會中斷，幾秒後自動恢復。', '重新啟動'],
+    quit: ['', '結束 PocketDesk？', '所有連線會中斷，手機將無法再連到這台電腦，直到你再次開啟 PocketDesk。', '結束程式'],
+  },
+  actionFail: m => '操作失敗：' + m,
+  cancel: '取消', ok: '確定',
+  qrLoading: 'QR Code 載入中…', qrFail: 'QR Code 載入失敗',
+  gate: {
+    nokey: ['🔑', '缺少存取金鑰', '請從系統匣的 PocketDesk 圖示選「開啟控制台」。'],
+    unauth: ['🔒', '金鑰無效', '請從系統匣的 PocketDesk 圖示選「開啟控制台」重新開啟這個頁面。'],
+    reset: ['🔁', '配對碼已重設', '為了安全，舊的控制台連結已失效。請從系統匣的 PocketDesk 圖示選「開啟控制台」重新開啟。'],
+    limited: ['⏳', '嘗試次數過多', '驗證失敗太多次，已暫時封鎖，請約 15 分鐘後再試。'],
+    quit: ['⏻', 'PocketDesk 已結束', '可以關閉這個分頁了。要再使用時，請從開始選單或桌面捷徑開啟 PocketDesk。'],
+  },
+};
+const FPS_CHOICES = [0, 10, 15, 20, 24, 30, 45, 60];   // 0 = 跟隨畫質
+const $ = id => document.getElementById(id);
+
+// ================================================================ 金鑰：fragment → sessionStorage，並清掉網址上的 fragment
+const ss = {
+  get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} },
+};
+const validKey = v => typeof v === 'string' && /^[\x21-\x7e]{8,256}$/.test(v);
+let KEY = (() => {
+  let k = null;
+  try { k = new URLSearchParams(location.hash.slice(1)).get('k'); } catch (e) {}
+  if (location.hash) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+  if (!validKey(k)) k = ss.get('pd_key');
+  if (!validKey(k)) return '';
+  ss.set('pd_key', k);
+  return k;
+})();
+function setKey(k) {
+  KEY = k; ss.set('pd_key', k);
+  const href = '/phone#k=' + encodeURIComponent(k);
+  $('phoneLink').href = href; $('phoneLink2').href = href;
+}
+
+// ================================================================ API 呼叫 (統一帶金鑰、處理 401/429)
+class Fatal extends Error { constructor(kind) { super(kind); this.kind = kind; } }
+let stopped = false, justReset = false, resetting = false;
+async function api(path, opts = {}) {
+  const usedKey = KEY;
+  const headers = { 'X-PD-Key': usedKey };
+  let body;
+  if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.json); }
+  const ac = window.AbortController ? new AbortController() : null;
+  const timer = ac ? setTimeout(() => ac.abort(), opts.timeout || 10000) : null;
+  let r;
+  try {
+    r = await fetch(path, { method: body !== undefined ? 'POST' : (opts.method || 'GET'), headers, body,
+                            cache: 'no-store', credentials: 'omit', signal: ac ? ac.signal : undefined });
+  } finally { clearTimeout(timer); }
+  // 重設配對進行中/金鑰已換新：用舊金鑰送出的請求被拒不算致命，下一輪用新金鑰
+  if (r.status === 401 && (usedKey !== KEY || (resetting && !opts.reset))) throw new Error('stale_key');
+  if (r.status === 401) { enterFatal(justReset ? 'reset' : 'unauth'); throw new Fatal('unauth'); }
+  if (r.status === 429) { enterFatal('limited'); throw new Fatal('limited'); }
+  return r;
+}
+async function errText(r) {
+  try { const j = await r.json(); if (j && j.error) return String(j.error); } catch (e) {}
+  return 'HTTP ' + r.status;
+}
+const post = (path, json, opts) => api(path, { ...(opts || {}), json: json === undefined ? {} : json });
+
+function enterFatal(kind) {
+  stopped = true;
+  clearTimeout(pollTimer);
+  if (kind === 'unauth' || kind === 'reset') ss.set('pd_key', null);
+  const [icon, title, text] = T.gate[kind] || T.gate.unauth;
+  $('gateIcon').textContent = icon; $('gateTitle').textContent = title; $('gateText').textContent = text;
+  if ($('confirmDlg').open) $('confirmDlg').close();
+  $('gate').hidden = false;
+}
+
+// ================================================================ 小工具
+let toastTimer = null;
+function toast(text, err) {
+  const el = $('toast'); el.textContent = text; el.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.className = ''; }, 3000);
+}
+async function copyText(text) {
+  if (!text) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    try {  // 退回 execCommand
+      const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+      ok = document.execCommand('copy'); ta.remove();
+    } catch (err) {}
+  }
+  toast(ok ? T.copied : T.copyFail, !ok);
+}
+function ago(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return T.justNow;
+  if (s < 3600) return T.minAgo(Math.floor(s / 60));
+  if (s < 86400) return T.hrAgo(Math.floor(s / 3600));
+  return T.dayAgo(Math.floor(s / 86400));
+}
+function duration(since) {
+  const m = Math.floor(Math.max(0, Date.now() / 1000 - since) / 60);
+  return m < 60 ? T.durMin(m) : T.durHr(Math.floor(m / 60), m % 60);
+}
+const fmtFp = fp => String(fp || '').toUpperCase().replace(/[^0-9A-F]/g, '').replace(/(..)(?=.)/g, '$1:');
+function setDot(el, cls, pulse) { el.className = 'dot ' + (cls || '') + (pulse ? ' pulse' : ''); }
+
+// 確認對話框 → Promise<boolean>
+function confirmBox(title, text, okLabel, danger) {
+  return new Promise(resolve => {
+    const d = $('confirmDlg');
+    $('cfTitle').textContent = title; $('cfText').textContent = text;
+    const ok = $('cfOk'); ok.textContent = okLabel || T.ok; ok.className = danger ? 'danger' : 'primary';
+    const done = v => { d.removeEventListener('close', onClose); if (d.open) d.close(); resolve(v); };
+    const onClose = () => done(false);
+    ok.onclick = () => done(true);
+    $('cfCancel').onclick = () => done(false);
+    d.addEventListener('close', onClose);
+    try { d.showModal(); } catch (e) { resolve(window.confirm(title + '\n\n' + text)); return; }
+    $('cfCancel').focus();
+  });
+}
+
+// ================================================================ 狀態輪詢 (每 2 秒；背景分頁暫停)
+let status = null, pollTimer = null, polling = false, offFails = 0, restarting = false;
+async function poll() {
+  if (stopped || polling || resetting) return;
+  clearTimeout(pollTimer);
+  polling = true;
+  try {
+    const r = await api('/api/admin/status', { timeout: 5000 });
+    if (!r.ok) throw new Error('status ' + r.status);
+    const st = await r.json();
+    setOnline(true);
+    render(st);
+  } catch (e) {
+    if (e instanceof Fatal) { polling = false; return; }
+    if (++offFails >= 2) setOnline(false);
+  }
+  polling = false;
+  schedule();
+}
+function schedule() {
+  clearTimeout(pollTimer);
+  if (!stopped && document.visibilityState !== 'hidden') pollTimer = setTimeout(poll, 2000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') poll(); else clearTimeout(pollTimer);
+});
+function setOnline(on) {
+  const pill = $('hostPill');
+  pill.firstElementChild.className = 'dot ' + (on ? 'ok' : 'bad pulse');
+  pill.lastElementChild.textContent = on ? T.hostOk : T.hostOff;
+  if (on) { offFails = 0; restarting = false; restartUrl = null; }
+  renderOff();
+  $('offBanner').hidden = on;
+}
+// 重新啟動後本機埠會改變：舊分頁的網址失效，指向新的控制台
+let restartUrl = null;
+function renderOff() {
+  const el = $('offText');
+  el.textContent = restarting ? (restartUrl ? T.restartingMoved : T.restarting) : T.offline;
+  if (restarting && restartUrl) {
+    const a = document.createElement('a'); a.href = restartUrl; a.textContent = T.openNewAdmin;
+    a.style.marginLeft = '8px'; el.appendChild(a);
+  }
+}
+
+// ================================================================ 畫面更新
+const pending = new Set();   // 送出中的設定鍵：輪詢結果不要覆蓋
+const dirty = new Set();     // 使用者改過還沒儲存的文字欄位
+function render(st) {
+  status = st;
+  const s = st.settings || {};
+  $('hdrSub').textContent = [st.name || s.device_name, st.version ? 'v' + st.version : ''].filter(Boolean).join(' · ');
+  document.title = (st.name ? st.name + ' · ' : '') + 'PocketDesk 控制台';
+  $('foot').textContent = 'PocketDesk 隨身桌面' + (st.version ? ' v' + st.version : '');
+
+  // 配對
+  $('pairCode').textContent = st.pair_code || '—';
+  loadQr(st.pair_code);
+
+  // 區網
+  const lan = $('lanList'); lan.textContent = '';
+  const urls = Array.isArray(st.lan_urls) ? st.lan_urls : [];
+  if (!urls.length) { const li = document.createElement('li'); li.className = 'sub'; li.textContent = '—'; lan.appendChild(li); }
+  urls.forEach(u => {
+    const li = document.createElement('li'); li.className = 'line';
+    const sp = document.createElement('span'); sp.className = 'mono'; sp.textContent = String(u);
+    li.appendChild(sp); lan.appendChild(li);
+  });
+  // 偵測到的區網 IP 與網卡 (診斷「在家卻走備援」：是否混入 Tailscale/Hyper-V 等不可達位址)
+  const ifs = Array.isArray(st.lan_detail) ? st.lan_detail.filter(x => x && x.ip) : [];
+  const ifList = $('ifList'); ifList.textContent = '';
+  ifs.forEach(x => {
+    const li = document.createElement('li');
+    const ip = document.createElement('span'); ip.className = 'mono'; ip.textContent = String(x.ip);
+    li.appendChild(ip);
+    const name = String(x.iface || '');
+    if (name) { const n = document.createElement('span'); n.className = 'sub'; n.textContent = name; li.appendChild(n); }
+    if (x.excluded) {
+      const t = document.createElement('span'); t.className = 'tag excl';
+      t.textContent = Object.prototype.hasOwnProperty.call(T.excluded, x.excluded) ? T.excluded[x.excluded] : T.excludedOther; li.appendChild(t);
+    } else if (VIRT_IF.test(name)) { const t = document.createElement('span'); t.className = 'tag virt'; t.textContent = T.virtIf; li.appendChild(t); }
+    ifList.appendChild(li);
+  });
+  $('ifDt').hidden = $('ifDd').hidden = !ifs.length;
+
+  // 外網
+  const tun = st.tunnel || {};
+  let state = String(tun.state || (s.internet === false ? 'disabled' : 'stopped'));
+  if (s.internet === false && state !== 'connected') state = 'disabled';
+  let tcls, ttext, tpulse = false;
+  if (state.startsWith('error:')) { tcls = 'bad'; ttext = T.tunnelErr(state.slice(6)); }
+  else { const m = T.tunnel[state] || ['off', state]; [tcls, ttext, tpulse] = m; }
+  setDot($('tunDot'), tcls, tpulse); $('tunText').textContent = ttext;
+  $('tunUrl').textContent = tun.url || '';
+  $('tunUrlRow').hidden = !tun.url;
+
+  // 位置發布
+  const pub = st.publish;
+  if (!pub || pub.enabled === false) { setDot($('pubDot'), 'off'); $('pubText').textContent = T.pubOff; }
+  else if (pub.ok) { setDot($('pubDot'), 'ok'); $('pubText').textContent = T.pubOk(pub.last ? ago(pub.last) : T.justNow); }
+  else if (pub.last || pub.error) {
+    setDot($('pubDot'), 'bad');
+    $('pubText').textContent = T.pubFail + (pub.error ? '：' + pub.error : '') + (pub.last ? T.pubLastOk(ago(pub.last)) : '');
+  } else { setDot($('pubDot'), 'warn', true); $('pubText').textContent = T.pubNone; }
+
+  // TURN 中繼 (Open Relay / Cloudflare)
+  const tu = st.turn && typeof st.turn === 'object' ? st.turn : null;
+  let turnCls = 'off', turnTxt = T.turnOff, turnPulse = false;
+  const provName = tu && T.provName[tu.provider];
+  if (tu && tu.configured) {
+    if (tu.ok) {
+      turnCls = 'ok'; turnTxt = T.turnOk;
+      if (tu.expires) turnTxt += T.turnExp(tu.expires);
+    } else if (tu.error) { turnCls = 'bad'; turnTxt = T.turnErr(String(tu.error)); }
+    else { turnCls = 'warn'; turnTxt = T.turnWait; turnPulse = true; }
+    if (provName) turnTxt = provName + '：' + turnTxt;
+  }
+  [['turnDot', 'turnText'], ['cfDot', 'cfText']].forEach(([d, t]) => { setDot($(d), turnCls, turnPulse); $(t).textContent = turnTxt; });
+  $('turnActive').textContent = provName ? T.turnUsing(provName) : T.turnNone;
+  if (!provTouched) setProv((tu && tu.provider) || (turnSaved('cloudflare') ? 'cloudflare' : 'metered'));
+
+  $('fp').textContent = st.fingerprint ? fmtFp(st.fingerprint) : '—';
+  if (st.ports && typeof st.ports === 'object') {
+    const p = st.ports;
+    $('portsDd').textContent = [p.local && '本機 ' + p.local, p.lan && '區網 ' + p.lan, p.tunnel && '通道 ' + p.tunnel].filter(Boolean).join(' · ');
+    $('portsDt').hidden = $('portsDd').hidden = false;
+  }
+
+  // 橫幅
+  $('restartBanner').hidden = !st.restart_required;
+  $('cfBanner').hidden = !(s.internet && !st.offline && !st.cloudflared && state !== 'connected' && state !== 'downloading');
+
+  renderSessions(Array.isArray(st.sessions) ? st.sessions : []);
+
+  // 手機分享
+  const ph = st.phone || {};
+  $('phoneText').textContent = ph.online ? T.phoneOn(ph.name || '手機', ph.via) : T.phoneOff;
+
+  renderSettings(s, Array.isArray(st.monitors) ? st.monitors : []);
+}
+
+const VIRT_IF = /tailscale|zerotier|vethernet|hyper-v|virtualbox|vmware|vbox|wsl|docker|loopback|vpn|tap|tun\b|wireguard|radmin|hamachi/i;
+const whyLabel = n => Object.prototype.hasOwnProperty.call(T.why, n) ? T.why[n] : n;  // 別查到 constructor 等原型屬性
+let sessSig = '';
+function renderSessions(list) {
+  $('sessCount').textContent = String(list.length);
+  $('kickAll').disabled = !list.length;
+  const sig = JSON.stringify(list.map(x => [x.id, x.device, x.kind, x.ip, x.route, x.note]));
+  const box = $('sessList');
+  if (sig !== sessSig) {  // 有變化才重建，避免鍵盤焦點每 2 秒跳掉
+    sessSig = sig;
+    box.textContent = '';
+    if (!list.length) {
+      const d = document.createElement('div'); d.className = 'empty'; d.textContent = T.noSessions; box.appendChild(d);
+    }
+    list.forEach(x => {
+      const row = document.createElement('div'); row.className = 'sess'; row.dataset.since = x.since || 0;
+      const ico = document.createElement('div'); ico.className = 'ico'; ico.setAttribute('aria-hidden', 'true');
+      ico.textContent = /iphone|ipad|android|pixel|galaxy|sm-|手機/i.test(String(x.device || '')) ? '📱' : '💻';
+      const name = document.createElement('div'); name.className = 'name';
+      name.textContent = String(x.device || T.unknownDevice);
+      const tag = document.createElement('span');
+      tag.className = 'tag' + (x.kind === 'fallback' ? ' fb' : x.kind === 'stream' ? ' st' : '');
+      tag.textContent = T.kind[x.kind] || String(x.kind || '');
+      name.appendChild(tag);
+      const meta = document.createElement('div'); meta.className = 'meta';
+      meta.dataset.route = String(x.route || ''); meta.dataset.ip = String(x.ip || '');
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'danger small';
+      btn.textContent = T.kick; btn.setAttribute('aria-label', T.kick + ' ' + (x.device || T.unknownDevice));
+      btn.onclick = () => kick(x.id, String(x.device || T.unknownDevice));
+      row.append(ico, name, btn, meta);
+      const note = typeof x.note === 'string' ? x.note.trim() : '';
+      if (note && x.kind !== 'webrtc') {
+        const why = document.createElement('div'); why.className = 'why';
+        why.textContent = T.whyText(whyLabel(note));
+        row.appendChild(why);
+      }
+      box.appendChild(row);
+    });
+  }
+  box.querySelectorAll('.sess').forEach(row => {  // 只更新已連線時間
+    const meta = row.querySelector('.meta');
+    meta.textContent = T.sessMeta(meta.dataset.route, meta.dataset.ip, duration(+row.dataset.since));
+  });
+}
+
+let monSig = '';
+function renderSettings(s, monitors) {
+  // 開關
+  document.querySelectorAll('input.switch[data-key]').forEach(el => {
+    const k = el.dataset.key;
+    if (!pending.has(k) && k in s) el.checked = !!s[k];
+  });
+  // 螢幕選單 (清單變了才重建)
+  const sig = JSON.stringify(monitors);
+  const mon = $('s_monitor');
+  if (sig !== monSig) {
+    monSig = sig; mon.textContent = '';
+    monitors.forEach((m, i) => {
+      const o = document.createElement('option'); o.value = String(m.index || i + 1);
+      o.textContent = T.monitor({ ...m, index: m.index || i + 1 }); mon.appendChild(o);
+    });
+    mon.disabled = monitors.length <= 1;
+  }
+  // FPS 選單 (目前值不在清單就補上)
+  const fps = $('s_fps');
+  const fpsList = [...FPS_CHOICES];
+  if (s.fps && !fpsList.includes(+s.fps)) fpsList.push(+s.fps), fpsList.sort((a, b) => a - b);
+  if (fps.options.length !== fpsList.length) {
+    fps.textContent = '';
+    fpsList.forEach(v => {
+      const o = document.createElement('option'); o.value = String(v);
+      o.textContent = v ? T.fpsFixed(v) : T.fpsFollow; fps.appendChild(o);
+    });
+  }
+  [['monitor', mon], ['quality', $('s_quality')], ['fps', fps]].forEach(([k, el]) => {
+    if (!pending.has(k) && document.activeElement !== el && s[k] != null) el.value = String(s[k]);
+  });
+  // 文字欄位：使用者正在編輯就不覆蓋；密碼永不回填
+  ['turn_url', 'turn_user', 'cf_turn_key_id', 'metered_app', 'device_name', 'local_port', 'lan_port'].forEach(k => {
+    const el = $('s_' + k);
+    if (!dirty.has(k) && !pending.has(k) && document.activeElement !== el && s[k] != null) el.value = String(s[k]);
+  });
+}
+
+// ================================================================ QR Code (img 無法帶 header：fetch → blob 網址)
+let qrFor = null, qrUrl = null;
+async function loadQr(code) {
+  if (!code || code === qrFor) return;
+  qrFor = code;
+  try {
+    const r = await api('/api/admin/qr.png');
+    if (!r.ok) throw new Error('qr ' + r.status);
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const img = $('qr');
+    img.src = url; img.hidden = false; $('qrMsg').hidden = true;
+    if (qrUrl) URL.revokeObjectURL(qrUrl);
+    qrUrl = url;
+  } catch (e) {
+    if (e instanceof Fatal) return;
+    qrFor = null;  // 下次輪詢再試
+    $('qr').hidden = true; $('qrMsg').hidden = false; $('qrMsg').textContent = T.qrFail;
+  }
+}
+
+// ================================================================ 設定：每次只送變更的欄位，回傳新 status
+async function saveSettings(changes, els) {
+  const keys = Object.keys(changes);
+  if (!keys.length) { toast(T.noChange); return false; }
+  keys.forEach(k => pending.add(k));
+  els.forEach(el => { el.disabled = true; });
+  let ok = false;
+  try {
+    const r = await post('/api/admin/settings', changes);
+    if (!r.ok) { toast(T.saveFail(await errText(r)), true); }
+    else {
+      ok = true;
+      keys.forEach(k => dirty.delete(k));
+      let st = null; try { st = await r.json(); } catch (e) {}
+      keys.forEach(k => pending.delete(k));
+      if (st && st.settings) render(st); else poll();
+      toast(T.saved);
+    }
+  } catch (e) {
+    if (!(e instanceof Fatal)) toast(T.saveFail(e.message || 'network'), true);
+  } finally {
+    keys.forEach(k => pending.delete(k));
+    els.forEach(el => { el.disabled = false; });
+    if (!ok && status) renderSettings(status.settings || {}, status.monitors || []);  // 失敗：還原畫面
+  }
+  return ok;
+}
+document.querySelectorAll('input.switch[data-key], select[data-key]').forEach(el => {
+  el.addEventListener('change', () => {
+    const k = el.dataset.key;
+    let v = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.dataset.num) v = Number(v);
+    saveSettings({ [k]: v }, [el]);
+    if (el.tagName === 'SELECT') el.blur();
+  });
+});
+['turn_url', 'turn_user', 'turn_pass', 'cf_turn_key_id', 'cf_turn_token', 'metered_app', 'metered_key',
+ 'device_name', 'local_port', 'lan_port'].forEach(k => {
+  $('s_' + k).addEventListener('input', () => dirty.add(k));
+});
+
+// ---------------------------------------------------------------- TURN 供應商切換 (只切換顯示；實際使用哪個由主機依設定決定)
+let provTouched = false;
+function setProv(p) {
+  document.querySelectorAll('input[name=turnProv]').forEach(r => { r.checked = r.value === p; });
+  $('pMetered').hidden = p !== 'metered';
+  $('pCloudflare').hidden = p !== 'cloudflare';
+}
+document.querySelectorAll('input[name=turnProv]').forEach(r => {
+  r.addEventListener('change', () => { if (r.checked) { provTouched = true; setProv(r.value); } });
+});
+// 該供應商的金鑰是否已存在主機 (金鑰本身不會回傳)
+function turnSaved(p) {
+  const t = status && status.turn;
+  if (!t) return false;
+  if (t.saved && typeof t.saved === 'object') return !!t.saved[p];
+  return !!(t.configured && (t.provider || 'cloudflare') === p);
+}
+// 共用的「測試」：POST /api/admin/turn-test 測主機目前使用中的供應商
+async function runTurnTest(els) {
+  els.forEach(el => { el.disabled = true; });
+  $('cfText').textContent = T.cfTesting; setDot($('cfDot'), 'warn', true);
+  try {
+    const r = await post('/api/admin/turn-test', {}, { timeout: 20000 });
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (r.ok && j && j.ok) toast(T.cfTestOk(+j.servers || 0));
+    else toast(T.cfTestFail((j && j.error) || ('HTTP ' + r.status)), true);
+  } catch (e) {
+    if (!(e instanceof Fatal)) toast(T.cfTestFail(e.message || 'network'), true);
+  } finally {
+    els.forEach(el => { el.disabled = false; });
+    poll();
+  }
+}
+
+// ---------------------------------------------------------------- Open Relay (Metered) TURN (API Key 只寫不讀)
+const mEls = () => ['s_metered_app', 's_metered_key', 'mSave', 'mTest', 'mClear'].map($);
+function mAppName(v) {   // 也接受貼上整個網址：https://name.metered.live/... → name
+  v = String(v || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').split(/[/?#]/)[0];
+  return v.endsWith('.metered.live') ? v.slice(0, -'.metered.live'.length) : v;
+}
+function mChanges() {
+  const s = (status && status.settings) || {};
+  const app = mAppName($('s_metered_app').value), key = $('s_metered_key').value.trim();
+  if (app.length > 63 || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)?$/.test(app)) { toast(T.mAppBad, true); $('s_metered_app').focus(); return null; }
+  if (key.length > 256 || !/^[A-Za-z0-9_-]*$/.test(key)) { toast(T.mKeyBad, true); $('s_metered_key').focus(); return null; }
+  if (!app && key) { toast(T.mNeedApp, true); $('s_metered_app').focus(); return null; }   // 沒名稱的 Key 存了也不算設定好
+  if (app && !key && !turnSaved('metered')) { toast(T.mNeedKey, true); $('s_metered_key').focus(); return null; }
+  $('s_metered_app').value = app;
+  if (app === (s.metered_app || '')) dirty.delete('metered_app');   // 正規化後跟已存的一樣，恢復同步
+  const ch = {};
+  if (app !== (s.metered_app || '')) ch.metered_app = app;
+  if (key) ch.metered_key = key;
+  if (!app && ch.metered_app !== undefined) ch.metered_key = '';   // 清空名稱就一併清掉 API Key
+  return ch;
+}
+function mSaved() { $('s_metered_key').value = ''; dirty.delete('metered_key'); }
+$('mSave').onclick = async () => {
+  const ch = mChanges();
+  if (ch && await saveSettings(ch, mEls())) mSaved();
+};
+$('mTest').onclick = async () => {
+  const ch = mChanges();
+  if (!ch) return;
+  if (Object.keys(ch).length) { if (!await saveSettings(ch, mEls())) return; mSaved(); }   // 先存再測
+  const s = (status && status.settings) || {};
+  if (!s.metered_app || !turnSaved('metered')) { toast(T.mNotSet, true); return; }
+  if (status.turn && status.turn.provider === 'cloudflare') { toast(T.mCfFirst, true); return; }
+  await runTurnTest(mEls());
+};
+$('mClear').onclick = async () => {
+  if (!await confirmBox(T.mClearTitle, T.mClearText, T.mClearOk, true)) return;
+  if (await saveSettings({ metered_app: '', metered_key: '' }, mEls())) {
+    $('s_metered_app').value = ''; dirty.delete('metered_app'); mSaved(); toast(T.mCleared);
+  }
+};
+
+// ---------------------------------------------------------------- Cloudflare TURN (API Token 只寫不讀)
+const cfEls = () => ['s_cf_turn_key_id', 's_cf_turn_token', 'cfSave', 'cfTest', 'cfClear'].map($);
+function cfChanges() {
+  const s = (status && status.settings) || {};
+  const id = $('s_cf_turn_key_id').value.trim(), token = $('s_cf_turn_token').value.trim();
+  if (!/^[A-Za-z0-9]{0,128}$/.test(id)) { toast(T.cfKeyBad, true); $('s_cf_turn_key_id').focus(); return null; }
+  if (id === (s.cf_turn_key_id || '')) dirty.delete('cf_turn_key_id');
+  const configured = turnSaved('cloudflare');
+  if (id && !token && !configured && id !== (s.cf_turn_key_id || '')) { toast(T.cfNeedToken, true); $('s_cf_turn_token').focus(); return null; }
+  const ch = {};
+  if (id !== (s.cf_turn_key_id || '')) ch.cf_turn_key_id = id;
+  if (token) ch.cf_turn_token = token;
+  if (!id && ch.cf_turn_key_id !== undefined) ch.cf_turn_token = '';   // 清空 ID 就一併清掉 Token
+  return ch;
+}
+function cfSaved() { $('s_cf_turn_token').value = ''; dirty.delete('cf_turn_token'); }
+$('cfSave').onclick = async () => {
+  const ch = cfChanges();
+  if (ch && await saveSettings(ch, cfEls())) cfSaved();
+};
+$('cfTest').onclick = async () => {
+  const ch = cfChanges();
+  if (!ch) return;
+  if (Object.keys(ch).length) { if (!await saveSettings(ch, cfEls())) return; cfSaved(); }   // 先存再測
+  const s = (status && status.settings) || {};
+  if (!s.cf_turn_key_id || !turnSaved('cloudflare')) { toast(T.cfNotSet, true); return; }
+  await runTurnTest(cfEls());
+};
+$('cfClear').onclick = async () => {
+  const text = turnSaved('metered') ? T.cfClearTextM : T.cfClearText;   // 有存 Open Relay 時移除後會改用它
+  if (!await confirmBox(T.cfClearTitle, text, T.cfClearOk, true)) return;
+  if (await saveSettings({ cf_turn_key_id: '', cf_turn_token: '' }, cfEls())) {
+    $('s_cf_turn_key_id').value = ''; dirty.delete('cf_turn_key_id'); cfSaved(); toast(T.cfCleared);
+  }
+};
+$('turnSave').onclick = async () => {
+  const s = (status && status.settings) || {};
+  const url = $('s_turn_url').value.trim(), user = $('s_turn_user').value.trim(), pass = $('s_turn_pass').value;
+  if (url && !/^turns?:/i.test(url)) { toast(T.turnBad, true); $('s_turn_url').focus(); return; }
+  const ch = {};
+  if (url !== (s.turn_url || '')) ch.turn_url = url;
+  if (user !== (s.turn_user || '')) ch.turn_user = user;
+  if (pass) ch.turn_pass = pass;
+  const els = ['s_turn_url', 's_turn_user', 's_turn_pass', 'turnSave'].map($);
+  if (await saveSettings(ch, els)) { $('s_turn_pass').value = ''; dirty.delete('turn_pass'); }
+};
+$('advSave').onclick = async () => {
+  const s = (status && status.settings) || {};
+  const name = $('s_device_name').value.trim();
+  const lp = Number($('s_local_port').value), np = Number($('s_lan_port').value);
+  if (!name) { toast(T.nameBad, true); $('s_device_name').focus(); return; }
+  const portOk = p => Number.isInteger(p) && p >= 1024 && p <= 65535;
+  if (!portOk(lp) || !portOk(np)) { toast(T.portBad, true); return; }
+  const ch = {};
+  if (name !== s.device_name) ch.device_name = name;
+  if (lp !== s.local_port) ch.local_port = lp;
+  if (np !== s.lan_port) ch.lan_port = np;
+  await saveSettings(ch, ['s_device_name', 's_local_port', 's_lan_port', 'advSave'].map($));
+};
+
+// ================================================================ 配對碼
+$('copyCode').onclick = () => copyText(status && status.pair_code);
+document.querySelectorAll('[data-copy-from]').forEach(b => {
+  b.onclick = () => copyText($(b.dataset.copyFrom).textContent.replace(/^—$/, ''));
+});
+$('resetPair').onclick = async () => {
+  if (!await confirmBox(T.resetTitle, T.resetText, T.resetOk, true)) return;
+  justReset = true; resetting = true;   // 重設期間暫停輪詢，避免舊金鑰的輪詢把頁面鎖住
+  clearTimeout(pollTimer);
+  try {
+    const r = await post('/api/admin/reset-pairing', {}, { reset: true });
+    if (!r.ok) { justReset = false; resetting = false; toast(T.actionFail(await errText(r)), true); schedule(); return; }
+    // 主機若回傳新金鑰 (key / access_key / admin_url) 就沿用，否則下一次輪詢 401 時提示重新開啟
+    let j = null; try { j = await r.json(); } catch (e) {}
+    let nk = j && (j.key || j.access_key);
+    if (!nk && j && j.admin_url) { try { nk = new URLSearchParams(new URL(j.admin_url).hash.slice(1)).get('k'); } catch (e) {} }
+    if (validKey(nk)) setKey(nk);
+    resetting = false;
+    qrFor = null;
+    toast(T.resetDone);
+    poll();
+  } catch (e) {
+    resetting = false;
+    if (!(e instanceof Fatal)) { justReset = false; toast(T.actionFail(e.message || 'network'), true); schedule(); }
+  }
+};
+
+// ================================================================ 中斷連線
+async function kick(id, device) {
+  const all = id == null;
+  if (!await confirmBox(all ? T.kickAllTitle : T.kickTitle, all ? T.kickAllText : T.kickText(device), T.kick, true)) return;
+  try {
+    const r = await post('/api/admin/kick', { id: all ? null : id });
+    if (!r.ok) { toast(T.actionFail(await errText(r)), true); return; }
+    toast(T.kicked);
+    poll();
+  } catch (e) { if (!(e instanceof Fatal)) toast(T.actionFail(e.message || 'network'), true); }
+}
+$('kickAll').onclick = () => kick(null);
+
+// ================================================================ 動作 (開啟資料夾、捷徑、重新啟動、結束)
+async function doAction(name) {
+  const a = T.actions[name];
+  if (a[1] && !await confirmBox(a[1], a[2], a[3], name === 'quit')) return;
+  try {
+    const r = await post('/api/admin/action', { name });
+    if (!r.ok) { toast(T.actionFail(await errText(r)), true); return; }
+    if (name === 'quit') { enterFatal('quit'); return; }
+    if (name === 'restart') {
+      restarting = true;
+      const s = status && status.settings, ports = status && status.ports;
+      if (s && ports && s.local_port && ports.local && s.local_port !== ports.local)
+        restartUrl = `http://127.0.0.1:${s.local_port}/admin#k=${encodeURIComponent(KEY)}`;
+      renderOff();
+    }
+    if (a[0]) toast(a[0]);
+  } catch (e) {
+    if (e instanceof Fatal) return;
+    if (name === 'quit') { enterFatal('quit'); return; }  // 主機可能來不及回應就結束
+    toast(T.actionFail(e.message || 'network'), true);
+  }
+}
+document.querySelectorAll('[data-action]').forEach(b => { b.onclick = () => doAction(b.dataset.action); });
+$('restartNow').onclick = () => doAction('restart');
+
+// ================================================================ 啟動
+if (!KEY) enterFatal('nokey');
+else { setKey(KEY); poll(); }
+</script>
+</body>
+</html>

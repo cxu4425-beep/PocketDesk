@@ -1,0 +1,1706 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=6, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<title>PocketDesk 隨身桌面</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #000; --panel: rgba(28,28,32,.9); --card: #1c1d22; --line: #2e3038;
+    --text: #f2f2f5; --muted: #9a9ba5; --btn: #34363d; --btn-hi: #43464f;
+    --accent: #2f7cf6; --ok: #34c759; --p2p: #0a84ff; --warn: #ff9f0a; --bad: #ff453a;
+    --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+               font: 15px/1.5 -apple-system, "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+  body { overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  button { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 10px;
+           padding: 10px 14px; min-height: 44px; min-width: 44px; white-space: nowrap; cursor: pointer; }
+  button:hover { background: var(--btn-hi); }
+  button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.on, button[aria-pressed="true"] { background: var(--accent); }
+  button.primary { background: var(--accent); }
+  button.danger { background: #5a2323; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  /* 畫面 */
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #wrap.view { overflow: auto; touch-action: pan-x pan-y pinch-zoom; }
+  #wrap.control { touch-action: none; }
+  video, canvas { max-width: 100%; max-height: 100%; display: none; background: #000; }
+  video.active, canvas.active { display: block; }
+
+  /* 連線方式標籤 */
+  #conn { position: fixed; left: 10px; top: calc(10px + var(--safe-t)); z-index: 6; min-height: 32px;
+          display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+          background: rgba(0,0,0,.65); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+          font-size: 12px; max-width: calc(100vw - 90px); }
+  #conn .dot { width: 9px; height: 9px; border-radius: 50%; background: #888; flex: none; }
+  #conn .label { font-weight: 600; white-space: nowrap; }
+  #conn .meta { color: #b3b3bb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #conn.lan .dot { background: var(--ok); }
+  #conn.p2p .dot { background: var(--p2p); }
+  #conn.relay .dot, #conn.fallback .dot { background: var(--warn); }
+  #conn.bad .dot { background: var(--bad); }
+  #conn.wait .dot { animation: blink 1s infinite; }
+  @media (max-width: 560px) {  /* 窄螢幕：數據換到第二行 */
+    #conn { flex-wrap: wrap; row-gap: 0; border-radius: 14px; }
+    #conn .meta { flex: 1 0 100%; padding-left: 17px; }
+  }
+  #viewOnly { position: fixed; left: 50%; transform: translateX(-50%); top: calc(54px + var(--safe-t)); z-index: 6;
+              background: rgba(0,0,0,.65); color: var(--warn); font-size: 12px; padding: 4px 10px; border-radius: 999px; }
+  #toggle { position: fixed; right: 10px; top: calc(8px + var(--safe-t)); z-index: 6; background: rgba(30,30,34,.75); }
+
+  /* 工具列 */
+  #bar { position: fixed; left: 50%; bottom: calc(10px + var(--safe-b)); transform: translateX(-50%);
+         display: flex; gap: 6px; padding: 6px; background: var(--panel); border-radius: 14px;
+         backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: opacity .2s;
+         z-index: 5; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 20px); box-sizing: border-box; }
+  #bar.hidden { opacity: 0; pointer-events: none; }
+  #keys { display: none; }
+  #keys.show { display: contents; }
+  body.noctl .ctl { display: none !important; }
+
+  #kbd { position: fixed; left: -1000px; top: 0; width: 10px; height: 10px; opacity: 0; }
+  #msg { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center;
+         justify-content: center; font-size: 16px; color: var(--muted); pointer-events: none; text-align: center; padding: 20px; }
+  .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #333; border-top-color: var(--accent);
+          animation: spin 1s linear infinite; }
+
+  /* 對話框 */
+  dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 16px;
+           padding: 18px 18px calc(16px + var(--safe-b)); max-width: min(520px, calc(100vw - 24px));
+           width: 100%; box-sizing: border-box; max-height: calc(100vh - 40px); overflow: auto; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog.sheet { margin: auto auto 0; border-radius: 18px 18px 0 0; max-width: 560px; }
+  dialog h2 { margin: 0 0 12px; font-size: 18px; }
+  dialog h3 { margin: 16px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .row > button { flex: 1 1 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .grid > button { text-align: left; white-space: normal; }
+  .menu-list { display: grid; gap: 8px; }
+  .menu-list > button { text-align: left; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 120px; resize: vertical; background: #111216;
+             color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit;
+             -webkit-user-select: text; user-select: text; }
+  .status { min-height: 1.5em; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .status.err { color: var(--bad); } .status.ok { color: var(--ok); }
+  #upList { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+  #upList li { background: #141519; border-radius: 10px; padding: 10px; }
+  #upList .name { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+  #upList .name span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #upList .st { font-size: 12px; color: var(--muted); }
+  #upList .st.err { color: var(--bad); } #upList .st.ok { color: var(--ok); }
+  progress { width: 100%; height: 8px; accent-color: var(--accent); }
+  .help-table { line-height: 1.9; margin: 0; }
+  .help-table dt { float: left; clear: left; width: 9.5em; color: var(--text); }
+  .help-table dd { margin: 0 0 0 9.5em; color: var(--muted); }
+
+  /* 全畫面狀態 (被踢出 / 金鑰錯誤 / 連不上) */
+  #gate { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+          background: rgba(0,0,0,.88); padding: 20px; box-sizing: border-box; }
+  #gate .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 24px 22px;
+                max-width: 360px; width: 100%; text-align: center; }
+  #gate .icon { font-size: 42px; line-height: 1; }
+  #gate h2 { margin: 12px 0 8px; font-size: 19px; }
+  #gate p { margin: 0 0 16px; color: var(--muted); }
+  #gate .row { justify-content: center; }
+
+  #toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(86px + var(--safe-b)); z-index: 40;
+           background: #2a2c33; color: var(--text); padding: 10px 16px; border-radius: 12px; font-size: 14px;
+           max-width: calc(100vw - 40px); box-shadow: 0 6px 24px rgba(0,0,0,.5); opacity: 0; transition: opacity .2s;
+           pointer-events: none; text-align: center; }
+  #toast.show { opacity: 1; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes blink { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap" class="control" aria-label="遠端電腦畫面">
+  <video id="vid" autoplay playsinline muted></video>
+  <canvas id="cv"></canvas>
+</div>
+<div id="msg" role="status" aria-live="polite"><div class="spin" aria-hidden="true"></div><span id="msgText">連線中…</span></div>
+<button id="conn" type="button" aria-label="連線狀態，點一下重新連線"><span class="dot" aria-hidden="true"></span><span class="label">連線中…</span><span class="meta"></span></button>
+<div id="viewOnly" hidden>電腦端已關閉遠端控制，目前只能看</div>
+<button id="toggle" type="button" aria-label="顯示或隱藏工具列" aria-expanded="true" aria-controls="bar">☰</button>
+
+<div id="bar" role="toolbar" aria-label="工具列">
+  <button id="modeBtn" class="ctl on" type="button">🖱 觸控板</button>
+  <button id="sensBtn" class="ctl" type="button">靈敏度</button>
+  <button id="kbBtn" class="ctl" type="button" aria-label="開啟鍵盤">⌨ 鍵盤</button>
+  <button id="moreBtn" class="ctl" type="button" aria-expanded="false" aria-controls="keys">更多鍵</button>
+  <span id="keys">
+    <button type="button" class="ctl" data-k="Escape">Esc</button>
+    <button type="button" class="ctl" data-k="Tab">Tab</button>
+    <button type="button" class="ctl" data-k="Enter">Enter</button>
+    <button type="button" class="ctl" data-k="Backspace" aria-label="退格">⌫</button>
+    <button type="button" class="ctl" data-k="Delete">Del</button>
+    <button type="button" class="ctl" data-k="ArrowLeft" aria-label="左">←</button>
+    <button type="button" class="ctl" data-k="ArrowUp" aria-label="上">↑</button>
+    <button type="button" class="ctl" data-k="ArrowDown" aria-label="下">↓</button>
+    <button type="button" class="ctl" data-k="ArrowRight" aria-label="右">→</button>
+    <button type="button" class="ctl" data-k="Win">Win</button>
+    <button type="button" class="ctl" data-k="Ctrl,c">複製</button>
+    <button type="button" class="ctl" data-k="Ctrl,v">貼上</button>
+    <button type="button" class="ctl" data-k="Ctrl,z">復原</button>
+    <button type="button" class="ctl" data-k="Alt,Tab">切換視窗</button>
+  </span>
+  <button id="sharePhoneBtn" type="button" hidden>📱 分享手機</button>
+  <button id="sndBtn" type="button" hidden aria-pressed="false" aria-label="開關聲音">🔇 聲音</button>
+  <button id="fsBtn" type="button">⛶ 全螢幕</button>
+  <button id="menuBtn" type="button" aria-haspopup="dialog" aria-label="更多功能">⋯ 選單</button>
+</div>
+
+<!-- 選單 -->
+<dialog id="menuDlg" class="sheet" aria-labelledby="menuTitle">
+  <h2 id="menuTitle">選單</h2>
+  <section id="monSec" hidden>
+    <h3>顯示的螢幕 <span class="sub">（所有連線都會一起切換）</span></h3>
+    <div id="monList" class="grid" role="group" aria-label="螢幕"></div>
+  </section>
+  <section id="qualSec" hidden>
+    <h3>畫質 <span class="sub">（所有連線都會一起切換）</span></h3>
+    <div id="qualList" class="grid" role="group" aria-label="畫質"></div>
+  </section>
+  <section id="sndSec" hidden>
+    <h3>聲音音量 <span class="sub" id="volVal">100%</span></h3>
+    <input type="range" id="volRange" min="0" max="200" step="5" value="100" aria-label="聲音音量 (百分比)" style="width:100%;accent-color:var(--accent)">
+  </section>
+  <h3>工具</h3>
+  <div class="menu-list">
+    <button id="mClip" type="button">📋 剪貼簿</button>
+    <button id="mUpload" type="button">📁 傳檔案到電腦</button>
+    <button id="mShare" type="button" hidden>📱 分享手機畫面給電腦</button>
+    <button id="mHelp" type="button">❓ 操作說明</button>
+    <button id="mReconnect" type="button">🔄 重新連線</button>
+  </div>
+  <div class="row"><button type="button" data-close>關閉</button></div>
+</dialog>
+
+<!-- 剪貼簿 -->
+<dialog id="clipDlg" aria-labelledby="clipTitle">
+  <h2 id="clipTitle">剪貼簿</h2>
+  <p class="sub">在手機與電腦之間傳送文字。</p>
+  <label for="clipText" class="sub">文字內容</label>
+  <textarea id="clipText" placeholder="按「取得電腦剪貼簿」，或輸入要傳到電腦的文字"></textarea>
+  <div class="row">
+    <button id="clipGet" type="button">⬇ 取得電腦剪貼簿</button>
+    <button id="clipSend" type="button" class="primary">⬆ 傳到電腦</button>
+  </div>
+  <div class="row">
+    <button id="clipPaste" type="button">從手機貼上</button>
+    <button id="clipCopy" type="button">複製到手機</button>
+  </div>
+  <p id="clipStatus" class="status" role="status" aria-live="polite"></p>
+  <div class="row"><button type="button" data-close>關閉</button></div>
+</dialog>
+
+<!-- 傳檔案 -->
+<dialog id="upDlg" aria-labelledby="upTitle">
+  <h2 id="upTitle">傳檔案到電腦</h2>
+  <p class="sub">檔案會存到電腦的「下載 › PocketDesk」資料夾，單檔上限 2 GB。</p>
+  <input id="upInput" type="file" multiple hidden>
+  <div class="row"><button id="upPick" type="button" class="primary">選擇檔案…</button></div>
+  <ul id="upList" aria-live="polite"></ul>
+  <div class="row">
+    <button id="upCancel" type="button" class="danger" hidden>取消上傳</button>
+    <button type="button" data-close>關閉</button>
+  </div>
+</dialog>
+
+<!-- 操作說明 -->
+<dialog id="tipDlg" aria-labelledby="tipTitle">
+  <h2 id="tipTitle">操作說明</h2>
+  <h3>🖱 觸控板模式</h3>
+  <dl class="help-table">
+    <dt>單指滑動</dt><dd>移動游標</dd>
+    <dt>點一下</dt><dd>左鍵</dd>
+    <dt>點兩下</dt><dd>雙擊</dd>
+    <dt>點一下再按住拖曳</dt><dd>拖曳／選取</dd>
+    <dt>雙指點一下／長按</dt><dd>右鍵</dd>
+    <dt>雙指上下滑</dt><dd>捲動</dd>
+  </dl>
+  <h3>👆 直接點模式</h3>
+  <dl class="help-table">
+    <dt>點一下</dt><dd>在該位置點擊</dd>
+    <dt>按住拖曳</dt><dd>拖曳</dd>
+    <dt>長按</dt><dd>右鍵</dd>
+  </dl>
+  <p class="sub">底下的「🖱 觸控板」按鈕可切換成直接點或👁 觀看模式；觀看模式可用雙指縮放畫面。</p>
+  <div class="row"><button type="button" class="primary" data-close>知道了</button></div>
+</dialog>
+
+<div id="gate" role="alertdialog" aria-modal="true" aria-labelledby="gateTitle" aria-describedby="gateText" hidden>
+  <div class="card">
+    <div class="icon" id="gateIcon" aria-hidden="true"></div>
+    <h2 id="gateTitle"></h2>
+    <p id="gateText"></p>
+    <div class="row" id="gateActions"></div>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input id="kbd" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="鍵盤輸入">
+
+<script>
+'use strict';
+// ================================================================ 字串 (集中，方便翻譯)
+const T = {
+  title: 'PocketDesk 隨身桌面',
+  connecting: '連線中…',
+  tryP2P: '正在嘗試 P2P 直連…',
+  p2p: 'P2P 直連', lan: '區網 P2P 直連', inet: '網際網路 P2P 直連', relay: 'TURN 中繼',
+  fbTunnel: 'Cloudflare 通道（備援）', fbHttps: 'HTTPS 串流（備援）', fbHttp: 'HTTP 串流（備援）',
+  tryStream: '直連不通，改用 H.264 串流…', stTunnel: '通道串流 (H.264)', stLan: '區網串流 (H.264)',
+  rate: k => `目標位元率 ${k} kbps`,
+  unstable: '訊號不穩…',
+  lost: '連線中斷，重試中…',
+  retryIn: (s, i, n) => `連線中斷，${s} 秒後重試（${i}/${n}）`,
+  modes: { pad: '🖱 觸控板', direct: '👆 直接點', view: '👁 觀看' },
+  modeAria: m => `觸控模式：${{ pad: '觸控板', direct: '直接點', view: '觀看' }[m]}，點一下切換`,
+  sens: (i, n) => `靈敏度 ${i}/${n}`,
+  monitor: (m, i) => `螢幕 ${m.index || i + 1}${m.primary ? '（主）' : ''}\n${m.width}×${m.height}`,
+  monSwitched: n => `已切換到螢幕 ${n}`,
+  qualSwitched: l => `畫質已切換為「${l}」`,
+  failed: '操作失敗',
+  gate: {
+    nokey: ['🔑', '缺少存取金鑰', '請從 PocketDesk App 開啟，或使用電腦控制台上顯示的完整連結。'],
+    unauth: ['🔒', '金鑰錯誤或配對已重設', '這台電腦的配對碼可能已重設。請在 App 中重新加入這台電腦（輸入新的配對碼或掃描 QR Code）。'],
+    kicked: ['⛔', '已被電腦中斷連線', '電腦端的使用者中斷了這個連線。如需繼續，請先與電腦端確認。'],
+    limited: ['⏳', '嘗試次數過多', '這個網路位址驗證失敗太多次，已暫時封鎖。請約 15 分鐘後再試。'],
+    forbidden: ['🚫', '拒絕存取', '電腦拒絕了這個請求，請重新從 App 或完整連結開啟。'],
+    unreachable: ['📡', '連不上電腦', '請確認電腦已開機、PocketDesk 正在執行，且網路正常。'],
+  },
+  btnRetry: '立即重試', btnReconnect: '重新連線', btnApp: '回到 App 首頁',
+  clipGot: '已取得電腦剪貼簿', clipGotCopied: '已取得電腦剪貼簿，並複製到手機',
+  clipEmpty: '電腦剪貼簿沒有文字', clipSent: '已傳到電腦剪貼簿', clipTooBig: '文字超過 1 MB，無法傳送',
+  clipNothing: '請先輸入文字', clipCopied: '已複製到手機剪貼簿', clipNoAccess: '無法存取手機剪貼簿，請手動長按貼上／複製',
+  clipPasted: '已從手機剪貼簿貼上',
+  upWaiting: '等待中', upSending: p => `上傳中 ${p}%`, upDone: n => `完成，已存為「${n}」`,
+  upFail: m => `失敗：${m}`, upCanceled: '已取消', upTooBig: '超過 2 GB 上限', upNet: '網路錯誤',
+  upAllDone: (ok, n) => `檔案傳送完成（${ok}/${n}）`,
+  needControl: '電腦端已關閉遠端控制', controlOn: '電腦端已開啟遠端控制',
+};
+
+const IN_APP = !!window.Android;  // 在手機 App 裡執行
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const vid = $('vid'), cv = $('cv'), ctx = cv.getContext('2d');
+const wrap = $('wrap'), msg = $('msg'), connEl = $('conn');
+
+// ================================================================ 儲存 (可能被封鎖，一律 try)
+const ss = {
+  get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} },
+};
+const ls = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+
+// ================================================================ 金鑰：fragment → sessionStorage，並清掉網址上的 fragment
+const HASH = (() => {
+  const o = {};
+  try { new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { o[k] = v; }); } catch (e) {}
+  return o;
+})();
+if (location.hash) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+const validKey = k => typeof k === 'string' && /^[\x21-\x7e]{8,256}$/.test(k);
+let KEY = validKey(HASH.k) ? HASH.k : (validKey(ss.get('pd_key')) ? ss.get('pd_key') : '');
+if (KEY) ss.set('pd_key', KEY);
+
+// App 傳來的偏好設定 (預設觸控模式/靈敏度)：fragment m/s 或 Android.prefs()
+const APP_PREFS = (() => {
+  const p = {};
+  try { if (IN_APP && typeof window.Android.prefs === 'function') Object.assign(p, JSON.parse(window.Android.prefs() || '{}')); } catch (e) {}
+  if (HASH.m) p.mode = HASH.m;
+  if (HASH.s) p.sens = +HASH.s;
+  return p;
+})();
+
+// ================================================================ 裝置名稱 (回報給電腦端)
+let DEVICE = (() => {
+  const ua = navigator.userAgent;
+  const m = ua.match(/Android[^;)]*;\s*([^;)]+?)(?:\s+Build\/|;|\))/);
+  if (m && m[1] && !/^(K|wv|Linux|U)$/i.test(m[1].trim())) return m[1].trim().slice(0, 64);
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua)) return 'iPad';
+  if (/Android/.test(ua)) return 'Android 裝置';
+  if (/Windows/.test(ua)) return 'Windows 瀏覽器';
+  if (/Macintosh/.test(ua)) return 'Mac 瀏覽器';
+  if (/Linux/.test(ua)) return 'Linux 瀏覽器';
+  return '瀏覽器';
+})();
+const deviceReady = (async () => {
+  try {
+    const uad = navigator.userAgentData;
+    if (uad && uad.getHighEntropyValues) {
+      const v = await Promise.race([uad.getHighEntropyValues(['model']), sleep(800)]);
+      if (v && v.model) DEVICE = String(v.model).slice(0, 64);
+    }
+  } catch (e) {}
+})();
+
+// ================================================================ API 呼叫 (統一帶金鑰/session、處理 401/403/429)
+class Fatal extends Error { constructor(kind) { super(kind); this.kind = kind; } }
+let sid = null;  // 目前 session id (WebRTC 由主機給；備援由前端產生)
+function newSessionId() {
+  try { if (crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+  const b = new Uint8Array(16); crypto.getRandomValues(b);
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+}
+async function failKind(status, readJson) {
+  if (status === 401) return 'unauth';
+  if (status === 429) return 'limited';
+  if (status === 403) {
+    let j = null; try { j = await readJson(); } catch (e) {}
+    if (j && j.error === 'kicked') return 'kicked';
+    if (j && j.error === 'forbidden') return 'forbidden';
+  }
+  return null;
+}
+async function api(path, opts = {}) {
+  const headers = { 'X-PD-Key': KEY };
+  if (sid) headers['X-PD-Session'] = sid;
+  let body = opts.body;
+  if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(opts.json); }
+  // 逾時中止 (網路靜默斷線時 fetch 可能卡很久)
+  const ac = window.AbortController ? new AbortController() : null;
+  const timer = ac && opts.timeout ? setTimeout(() => ac.abort(), opts.timeout) : null;
+  let r;
+  try {
+    r = await fetch(path, { method: opts.method || (body !== undefined ? 'POST' : 'GET'), headers, body,
+                            cache: 'no-store', credentials: 'omit', signal: ac ? ac.signal : undefined });
+    r.headAt = performance.now();
+    if (opts.blob) r.blobData = r.ok && r.status !== 204 ? await r.blob() : null;
+  } finally { clearTimeout(timer); }
+  const kind = await failKind(r.status, () => r.clone().json());
+  if (kind) { enterFatal(kind); throw new Fatal(kind); }
+  return r;
+}
+async function errText(r) {
+  try {
+    const j = await r.json();
+    if (j && j.error === 'view_only') return T.needControl;
+    if (j && j.error) return String(j.error);
+  } catch (e) {}
+  return 'HTTP ' + r.status;
+}
+
+// ================================================================ 全畫面狀態 (被踢出/金鑰錯誤/連不上)
+let stopped = false, gateKind = null;
+function showGate(kind) {
+  gateKind = kind;
+  const [icon, title, text] = T.gate[kind] || T.gate.unreachable;
+  $('gateIcon').textContent = icon; $('gateTitle').textContent = title; $('gateText').textContent = text;
+  const acts = $('gateActions'); acts.textContent = '';
+  const add = (label, fn, primary) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    if (primary) b.className = 'primary'; b.onclick = fn; acts.appendChild(b); return b;
+  };
+  if (kind === 'unreachable' || kind === 'limited' || kind === 'forbidden') add(T.btnRetry, () => resume(false), true);
+  if (kind === 'kicked') add(T.btnReconnect, () => resume(true), true);
+  if (IN_APP && typeof window.Android.relaunch === 'function' && kind !== 'unreachable') add(T.btnApp, () => window.Android.relaunch());
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  $('gate').hidden = false;
+  msg.style.display = 'none';
+  const first = acts.querySelector('button'); if (first) first.focus();
+}
+function hideGate() { $('gate').hidden = true; gateKind = null; }
+function enterFatal(kind) {
+  if (stopped && gateKind === kind) return;
+  stopped = true;
+  gen++;
+  clearRetry();
+  releaseAll();
+  closePc();
+  mode = 'idle';
+  if (kind === 'unauth') { ss.set('pd_key', null); }
+  setConn('bad', T.gate[kind] ? T.gate[kind][1] : T.lost);
+  showGate(kind);
+}
+function resume(clearSession) {
+  if (!KEY) return;
+  if (clearSession) sid = null;  // 使用者明確要求重新連線：用新的 session
+  stopped = false; attempts = 0;
+  hideGate();
+  connect();
+}
+
+// ================================================================ 連線狀態顯示
+let pc = null, dc = null, mode = 'idle', gen = 0, cfg = null;
+let connInfo = { cls: '', label: T.connecting }, rtt = null, fps = null, codec = '';
+let res = '', mbps = null, hostEnc = '';  // 實際解析度、位元率、電腦端編碼器 (資料通道 "enc")
+const ENC_NAMES = { h264_nvenc: 'NVENC', h264_qsv: 'QSV', h264_amf: 'AMF', libx264: 'x264' };
+function renderConn() {
+  connEl.className = connInfo.cls;
+  connEl.querySelector('.label').textContent = connInfo.label;
+  const meta = [];
+  if (res) meta.push(res);
+  if (fps != null) meta.push(Math.round(fps) + ' fps');
+  if (mbps != null) meta.push((mbps >= 10 ? mbps.toFixed(0) : mbps.toFixed(1)) + ' Mbps');
+  const enc = hostEnc && (mode === 'webrtc' || mode === 'stream') ? (ENC_NAMES[hostEnc] || hostEnc) : '';
+  if (codec || enc) meta.push([codec, enc].filter(Boolean).join('/'));
+  if (rtt != null) meta.push(Math.round(rtt) + ' ms');
+  connEl.querySelector('.meta').textContent = meta.join(' · ');
+}
+function setConn(cls, label) { connInfo = { cls, label }; renderConn(); }
+function showMsg(text) {
+  if (text) { $('msgText').textContent = text; msg.style.display = 'flex'; }
+  else msg.style.display = 'none';
+}
+connEl.onclick = () => { if (!stopped) { attempts = 0; connect(); } };
+
+let toastTimer = null;
+function toast(text) {
+  const el = $('toast'); el.textContent = text; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+function isPrivateIp(ip) {
+  if (!ip) return false;
+  return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fe80:|fd|fc)/i.test(ip) || ip.endsWith('.local');
+}
+
+// 從 WebRTC 統計資料判斷實際走的是哪條路
+async function detectRoute(p) {
+  const stats = await p.getStats();
+  let pair = null;
+  stats.forEach(s => {
+    if (s.type === 'transport' && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId);
+  });
+  if (!pair) stats.forEach(s => {
+    if (s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || s.selected)) pair = pair || s;
+  });
+  if (!pair) return null;
+  const local = stats.get(pair.localCandidateId) || {}, remote = stats.get(pair.remoteCandidateId) || {};
+  if (local.candidateType === 'relay' || remote.candidateType === 'relay') return { cls: 'relay', label: T.relay };
+  const rip = remote.address || remote.ip;
+  if (isPrivateIp(rip) && (local.candidateType === 'host' || isPrivateIp(local.address || local.ip)))
+    return { cls: 'lan', label: T.lan };
+  return { cls: 'p2p', label: T.inet };
+}
+
+async function statsLoop(my, p) {
+  let lastFrames = null, lastT = null, lastBytes = null, lastBT = null;
+  while (my === gen && mode === 'webrtc') {
+    try {
+      const route = await detectRoute(p);
+      if (route && route.label !== connInfo.label) {
+        setConn(route.cls, route.label);
+        sendInfo(route.label);
+      }
+      const stats = await p.getStats();
+      stats.forEach(s => {
+        if (s.type === 'inbound-rtp' && s.kind === 'video') {
+          if (s.framesPerSecond != null) fps = s.framesPerSecond;
+          else if (s.framesDecoded != null) {
+            if (lastFrames != null) fps = (s.framesDecoded - lastFrames) / ((s.timestamp - lastT) / 1000);
+            lastFrames = s.framesDecoded; lastT = s.timestamp;
+          }
+          if (s.frameWidth && s.frameHeight) res = s.frameWidth + '×' + s.frameHeight;
+          if (s.bytesReceived != null) {
+            if (lastBytes != null && s.timestamp > lastBT)
+              mbps = (s.bytesReceived - lastBytes) * 8 / ((s.timestamp - lastBT) / 1000) / 1e6;
+            lastBytes = s.bytesReceived; lastBT = s.timestamp;
+          }
+          const c = s.codecId && stats.get(s.codecId);
+          if (c && c.mimeType) codec = c.mimeType.replace('video/', '');
+        }
+      });
+      if (!res && vid.videoWidth) res = vid.videoWidth + '×' + vid.videoHeight;
+      if (dc && dc.readyState === 'open') dc.send(JSON.stringify([{ t: 'ping', ts: performance.now() }]));
+      renderConn();
+    } catch (e) {}
+    await sleep(1000);
+  }
+}
+// lastWhy：這次為何沒走 WebRTC 直連 (ice_timeout|failed|offer_error|unsupported)，回報給主機診斷
+let lastWhy = '';
+function sendInfo(label) {
+  const ev = { t: 'info', mode: label, device: DEVICE };
+  if (lastWhy && mode !== 'webrtc') ev.why = lastWhy;
+  sendNow([ev]);
+  sendAudioState();
+}
+
+// ================================================================ 設定 (/api/config)
+async function loadConfig() {
+  const r = await api('/api/config', { timeout: 8000 });  // 網路靜默斷線時不要卡在「連線中」
+  if (!r.ok) throw new Error('config ' + r.status);
+  cfg = await r.json();
+  applyConfig();
+}
+
+// ================================================================ WebRTC (P2P)
+function waitIce(p, ms) {
+  return new Promise(res => {
+    if (p.iceGatheringState === 'complete') return res();
+    const t = setTimeout(res, ms);  // STUN 慢的話不要等太久
+    p.addEventListener('icegatheringstatechange', () => {
+      if (p.iceGatheringState === 'complete') { clearTimeout(t); res(); }
+    });
+  });
+}
+function closePc() {  // 關閉所有影像連線 (WebRTC 與 H.264 串流 WebSocket)
+  audioClose();
+  if (pc) { const p = pc; pc = null; try { p.close(); } catch (e) {} }
+  dc = null;
+  closeStream();
+}
+
+function onDcMessage(e) {
+  let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+  for (const ev of Array.isArray(m) ? m : [m]) {
+    if (!ev || typeof ev !== 'object') continue;
+    if ((ev.t === 'pong' || ev.t === 'ping') && typeof ev.ts === 'number') { rtt = performance.now() - ev.ts; renderConn(); }
+    else if (ev.t === 'kicked') enterFatal('kicked');
+    else if (ev.t === 'enc' && typeof ev.name === 'string') { hostEnc = ev.name.replace(/[^\w.-]/g, '').slice(0, 24); renderConn(); }
+    else if (ev.t === 'rate' && Number.isFinite(ev.kbps)) connEl.title = T.rate(Math.round(ev.kbps));
+  }
+}
+
+async function startWebRTC(my) {
+  const p = new RTCPeerConnection({ iceServers: (cfg && cfg.iceServers) || [] });
+  pc = p;
+  dc = p.createDataChannel('input', { ordered: true });
+  dc.onmessage = onDcMessage;
+  const tr = p.addTransceiver('video', { direction: 'recvonly' });
+  // 手機大多有 H.264 硬體解碼，優先使用
+  try {
+    const caps = RTCRtpReceiver.getCapabilities('video').codecs;
+    tr.setCodecPreferences([...caps.filter(c => c.mimeType === 'video/H264'), ...caps.filter(c => c.mimeType !== 'video/H264')]);
+  } catch (e) {}
+  // 盡量不要緩衝，降低延遲 (Chrome)
+  try { tr.receiver.playoutDelayHint = 0; } catch (e) {}
+  try { tr.receiver.jitterBufferTarget = 0; } catch (e) {}
+  if (cfg && cfg.audio) {  // v2.4：主機能分享聲音才要音訊
+    try { const at = p.addTransceiver('audio', { direction: 'recvonly' }); try { at.receiver.jitterBufferTarget = 0; } catch (e) {} } catch (e) {}
+  }
+  p.ontrack = e => {
+    if (e.track && e.track.kind === 'audio') { audioTrack(e.track); return; }
+    vid.srcObject = e.streams[0] || new MediaStream([e.track]);
+    vid.play().catch(() => {});
+  };
+
+  await p.setLocalDescription(await p.createOffer());
+  await waitIce(p, 2500);
+  await deviceReady;
+  if (my !== gen) throw new Error('stale');
+  const r = await api('/api/offer', { json: { sdp: p.localDescription.sdp, type: p.localDescription.type, device: DEVICE }, timeout: 10000 });
+  if (!r.ok) throw new Error('offer ' + r.status);
+  const ans = await r.json();
+  if (my !== gen) throw new Error('stale');  // 過期的回應不能蓋掉新嘗試的 session id
+  if (ans.session) sid = String(ans.session);
+  await p.setRemoteDescription({ sdp: ans.sdp, type: ans.type });
+
+  // 等待 P2P 打通
+  await new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('timeout')), 12000);
+    const check = () => {
+      if (p.connectionState === 'connected') { clearTimeout(t); res(); }
+      else if (p.connectionState === 'failed' || p.connectionState === 'closed') { clearTimeout(t); rej(new Error('failed')); }
+    };
+    p.addEventListener('connectionstatechange', check);
+    check();
+  });
+  // 等第一個畫面
+  await new Promise(res => {
+    if (vid.readyState >= 2) return res();
+    vid.addEventListener('loadeddata', res, { once: true });
+    setTimeout(res, 4000);
+  });
+  if (my !== gen) throw new Error('stale');
+
+  mode = 'webrtc';
+  vid.classList.add('active'); cv.classList.remove('active');
+  showMsg(null);
+  setConn('p2p', T.p2p);
+  statsLoop(my, p);
+  configLoop(my);
+  keepAwake();
+
+  // 資料通道被關 (例如被電腦端中斷) 比 ICE 狀態更快反映
+  const myDc = dc;
+  if (myDc) myDc.addEventListener('close', () => { if (my === gen && mode === 'webrtc') lost(my); });
+  let downTimer = null;
+  p.addEventListener('connectionstatechange', () => {
+    if (my !== gen) return;
+    const st = p.connectionState;
+    if (st === 'connected') { clearTimeout(downTimer); downTimer = null; }
+    else if (st === 'disconnected' && !downTimer) {
+      setConn('bad', T.unstable);
+      downTimer = setTimeout(() => lost(my), 5000);
+    } else if (st === 'failed' || st === 'closed') { clearTimeout(downTimer); lost(my); }
+  });
+}
+
+// ================================================================ H.264 串流 (/api/stream/ws，WebCodecs 解碼；WebRTC 不通時使用)
+// 影格格式與手機轉送相同：[flags 1B (bit0=關鍵格)][pts 8B 大端 µs][Annex-B]
+const HAS_VD = 'VideoDecoder' in window && 'EncodedVideoChunk' in window;
+const MAX_DEC_ERRORS = 5;     // 解碼器連續出錯就放棄串流，改用 JPEG
+let ws = null, streamBroken = false;
+const sv = { dec: null, codec: null, errs: 0, frames: 0, bytes: 0, lastMsg: 0, keyAt: 0, onFirst: null, onBroken: null };
+const KEY_RETRY_MS = 500;  // 等關鍵格時多久再要一次 (要求可能被主機節流或遺失)
+function streamLabel() { return IS_TUNNEL ? T.stTunnel : T.stLan; }
+function streamCls() { return IS_TUNNEL ? 'fallback' : 'lan'; }
+function codecFromSps(data) {
+  // 找 SPS (NAL type 7)，從 profile/level 組出 avc1.PPCCLL
+  for (let i = 0; i + 7 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3] & 0x1f) === 7) {
+      const h = b => b.toString(16).padStart(2, '0');
+      return 'avc1.' + h(data[i + 4]) + h(data[i + 5]) + h(data[i + 6]);
+    }
+  }
+  return null;
+}
+function resetDecoder() {
+  const d = sv.dec; sv.dec = null; sv.codec = null;
+  if (d && d.state !== 'closed') { try { d.close(); } catch (e) {} }
+}
+function closeStream() {
+  if (ws) {
+    const w = ws; ws = null;
+    w.onopen = w.onmessage = w.onclose = w.onerror = null;
+    try { w.close(); } catch (e) {}
+  }
+  sv.onFirst = sv.onBroken = null;
+  resetDecoder();
+}
+function wsSend(o) {
+  if (!ws || ws.readyState !== 1) return false;
+  try { ws.send(JSON.stringify(o)); return true; } catch (e) { return false; }
+}
+function requestKey() { sv.keyAt = performance.now(); wsSend({ t: 'key' }); }
+function decodeFailed() {
+  resetDecoder();
+  if (++sv.errs >= MAX_DEC_ERRORS) {  // 沒有可用的 H.264 解碼器：別無限要求關鍵格
+    streamBroken = true;
+    const cb = sv.onBroken; sv.onBroken = null;
+    if (cb) cb();
+    return;
+  }
+  requestKey();
+}
+function onStreamFrame(buf) {
+  const u8 = new Uint8Array(buf);
+  if (u8.length < 10 || streamBroken) return;
+  const key = (u8[0] & 1) === 1;
+  let ts = 0;
+  for (let i = 1; i < 9; i++) ts = ts * 256 + u8[i];
+  const data = u8.subarray(9);
+  if (u8[0] & 2) { onAudioPacket(data, ts); return; }  // v2.4 聲音
+  if (!sv.dec) {
+    if (!key) {  // 等關鍵格才開始解；一直等不到就再要一次
+      if (performance.now() - sv.keyAt > KEY_RETRY_MS) requestKey();
+      return;
+    }
+    sv.codec = codecFromSps(data) || 'avc1.42E01F';
+    const d = new VideoDecoder({
+      output: frame => {
+        if (d !== sv.dec) { frame.close(); return; }
+        if (cv.width !== frame.displayWidth || cv.height !== frame.displayHeight) {
+          cv.width = frame.displayWidth; cv.height = frame.displayHeight;
+        }
+        ctx.drawImage(frame, 0, 0);
+        frame.close();
+        sv.frames++; sv.errs = 0;
+        if (sv.onFirst) { const cb = sv.onFirst; sv.onFirst = null; cb(); }
+      },
+      error: e => { if (d !== sv.dec) return; console.warn('解碼錯誤', e); decodeFailed(); },
+    });
+    sv.dec = d;
+    try {
+      // no-preference：有硬體解碼就用，沒有也能退回軟體解碼
+      d.configure({ codec: sv.codec, optimizeForLatency: true, hardwareAcceleration: 'no-preference' });
+    } catch (e) { decodeFailed(); return; }
+  } else if (key) {
+    // 解析度/畫質改變後 SPS 可能不同，重新設定解碼器
+    const c = codecFromSps(data);
+    if (c && c !== sv.codec) { resetDecoder(); onStreamFrame(buf); return; }
+  }
+  if (sv.dec.decodeQueueSize > 10) { resetDecoder(); requestKey(); return; }  // 跟不上就跳到最新
+  try {
+    sv.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: ts, data }));
+  } catch (e) { decodeFailed(); }
+}
+
+// 啟動串流：解出第一個畫面才算連上 (resolve)；還沒連上就斷線/逾時/不能解碼則 reject
+function startStream(my) {
+  return new Promise((resolve, reject) => {
+    sid = newSessionId();
+    codec = 'H264';
+    sv.errs = 0; sv.frames = 0; sv.bytes = 0;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    let w;
+    try {
+      w = new WebSocket(`${proto}://${location.host}/api/stream/ws?key=${encodeURIComponent(KEY)}&sid=${encodeURIComponent(sid)}`);
+    } catch (e) { reject(e); return; }
+    ws = w; w.binaryType = 'arraybuffer';
+    let opened = false, up = false, settled = false;
+    const timer = setTimeout(() => fail(new Error('stream timeout')), 12000);
+    function fail(e) { if (settled) return; settled = true; clearTimeout(timer); reject(e); }
+    sv.onBroken = () => {
+      if (my !== gen) return;
+      if (!up) fail(new Error('nocodec'));
+      else lost(my);  // 之後重連會改用 JPEG (streamBroken)
+    };
+    sv.onFirst = () => {
+      if (my !== gen || settled) return;
+      settled = true; up = true; clearTimeout(timer);
+      mode = 'stream';
+      vid.classList.remove('active'); cv.classList.add('active');
+      showMsg(null);
+      setConn(streamCls(), streamLabel());
+      sendInfo(streamLabel());
+      streamLoop(my);
+      configLoop(my);
+      keepAwake();
+      resolve();
+    };
+    w.onopen = () => {
+      if (my !== gen) return;
+      opened = true; sv.lastMsg = performance.now();
+      sendInfo(streamLabel());  // 先報裝置名稱與「為何沒走直連」
+    };
+    w.onmessage = e => {
+      if (my !== gen) return;
+      sv.lastMsg = performance.now();
+      if (typeof e.data === 'string') { onDcMessage(e); return; }
+      sv.bytes += e.data.byteLength;
+      onStreamFrame(e.data);
+    };
+    w.onclose = async () => {
+      if (ws === w) ws = null;
+      if (my !== gen) return;
+      if (up) { lost(my); return; }
+      if (!opened) {  // 升級被拒時瀏覽器看不到狀態碼：打一次 API 判斷金鑰錯誤/被踢/限速
+        try { await api('/api/config', { timeout: 8000 }); }
+        catch (e) { if (e instanceof Fatal) { fail(e); return; } }
+      }
+      fail(new Error('stream closed'));
+    };
+  });
+}
+// 每秒更新徽章 (解析度/fps/Mbps)、量 RTT、回報解碼佇列給主機調速；太久沒收到任何訊息視為斷線
+async function streamLoop(my) {
+  let tick = performance.now();
+  while (my === gen && mode === 'stream') {
+    await sleep(1000);
+    if (my !== gen || mode !== 'stream') return;
+    const now = performance.now(), dt = Math.max(0.001, (now - tick) / 1000);
+    tick = now;
+    fps = sv.frames / dt; mbps = sv.bytes * 8 / dt / 1e6;
+    sv.frames = 0; sv.bytes = 0;
+    if (cv.width) res = cv.width + '×' + cv.height;
+    const silent = now - sv.lastMsg;  // 主機每秒回 pong，畫面靜止時也有訊息
+    if (silent > 12000) { lost(my); return; }
+    if (silent > 4000) { if (connInfo.label !== T.unstable) setConn('bad', T.unstable); }
+    else if (connInfo.label !== streamLabel()) setConn(streamCls(), streamLabel());
+    wsSend([{ t: 'ping', ts: now }]);
+    wsSend({ t: 'stats', q: sv.dec ? sv.dec.decodeQueueSize : 0, fps: Math.round(fps) });
+    renderConn();
+  }
+}
+
+// ================================================================ 備援：JPEG 長輪詢 (/api/frame) + /api/input
+// 各畫質的寬度/JPEG 品質上限 (與主機 QUALITY_PRESETS 一致；高度由主機依 max_height 限制)
+const FB_LIMITS = { smooth: { w: 1280, q: 50 }, balanced: { w: 1280, q: 60 }, sharp: { w: 1920, q: 70 } };
+const IS_TUNNEL = location.hostname.endsWith('.trycloudflare.com');
+const fb = { w: 1280, q: 60, maxW: 1280, maxQ: 60 };
+function fbLimits(reset) {
+  const lim = FB_LIMITS[cfg && cfg.quality] || FB_LIMITS.balanced;
+  fb.maxW = lim.w; fb.maxQ = lim.q;
+  if (reset) {  // 走外網通道時先從小一點開始
+    fb.w = IS_TUNNEL ? Math.min(960, fb.maxW) : fb.maxW;
+    fb.q = IS_TUNNEL ? Math.min(50, fb.maxQ) : fb.maxQ;
+  } else { fb.w = Math.min(fb.w, fb.maxW); fb.q = Math.min(fb.q, fb.maxQ); }
+  codec = 'JPEG ' + fb.w + 'w';
+}
+function fallbackLabel() {
+  if (IS_TUNNEL) return T.fbTunnel;
+  return location.protocol === 'https:' ? T.fbHttps : T.fbHttp;
+}
+async function drawBlob(blob) {
+  if (window.createImageBitmap) {
+    const bmp = await createImageBitmap(blob);
+    if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; }
+    ctx.drawImage(bmp, 0, 0);
+    if (bmp.close) bmp.close();
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    if (cv.width !== img.naturalWidth || cv.height !== img.naturalHeight) { cv.width = img.naturalWidth; cv.height = img.naturalHeight; }
+    ctx.drawImage(img, 0, 0);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// 啟動備援：拿到第一個回應才算連上 (resolve)，第一次就失敗則 reject
+function startFallback(my) {
+  return new Promise((resolve, reject) => { fallbackLoop(my, resolve, reject); });
+}
+async function fallbackLoop(my, onUp, onFail) {
+  let up = false, last = 0, frames = 0, bytes = 0, tick = performance.now(), failures = 0, slow = 0, fast = 0;
+  sid = newSessionId();
+  fbLimits(true);
+  const markUp = () => {
+    if (up) return;
+    up = true; mode = 'fallback';
+    vid.classList.remove('active'); cv.classList.add('active');
+    setConn('fallback', fallbackLabel());
+    sendInfo(fallbackLabel());
+    keepAliveLoop(my);
+    configLoop(my);
+    keepAwake();
+    onUp();
+  };
+  while (my === gen) {
+    try {
+      const tReq = performance.now();
+      const r = await api(`/api/frame?last=${last}&w=${fb.w}&q=${fb.q}&t=${Date.now()}`, { timeout: 20000, blob: true });
+      if (my !== gen) return;
+      if (r.status === 204) {  // 畫面沒變：短暫失敗後也要把狀態改回正常
+        markUp();
+        if (failures) { setConn('fallback', fallbackLabel()); failures = 0; }
+        continue;
+      }
+      if (!r.ok) throw new Error('frame ' + r.status);
+      last = +r.headers.get('X-Frame-Id') || last;
+      const blob = r.blobData;
+      const dl = performance.now() - (r.headAt || tReq);  // 傳輸這張圖花的時間
+      // 依下載速度自動調整畫面大小/畫質
+      if (dl > 120) { slow++; fast = 0; } else if (dl < 40) { fast++; slow = 0; } else { slow = fast = 0; }
+      if (slow >= 3 && fb.w > 480) { fb.w = Math.round(fb.w * 0.8); fb.q = Math.max(35, fb.q - 5); slow = 0; codec = 'JPEG ' + fb.w + 'w'; }
+      if (fast >= 10 && fb.w < fb.maxW) { fb.w = Math.min(fb.maxW, Math.round(fb.w * 1.2)); fb.q = Math.min(fb.maxQ, fb.q + 5); fast = 0; codec = 'JPEG ' + fb.w + 'w'; }
+      await drawBlob(blob);
+      if (my !== gen) return;
+      markUp();
+      showMsg(null);
+      if (failures) { setConn('fallback', fallbackLabel()); failures = 0; }
+      frames++; bytes += blob ? blob.size : 0;
+      res = cv.width + '×' + cv.height;
+      const now = performance.now();
+      if (now - tick >= 1000) {
+        fps = frames * 1000 / (now - tick); mbps = bytes * 8 / ((now - tick) / 1000) / 1e6;
+        frames = 0; bytes = 0; tick = now; renderConn();
+      }
+    } catch (e) {
+      if (e instanceof Fatal || my !== gen) return;
+      if (!up) { onFail(e); return; }
+      // 短暫失敗先原地重試兩次，再交給重連流程 (退避)
+      if (++failures >= 3) { lost(my); return; }
+      setConn('bad', T.lost);
+      await sleep(1000);
+    }
+  }
+}
+// 每 2 秒送空的輸入量延遲，也讓主機知道還在線 (20 秒沒請求視為離線)
+async function keepAliveLoop(my) {
+  while (my === gen && mode === 'fallback') {
+    const t = performance.now();
+    try {
+      const r = await api('/api/input', { json: [], timeout: 10000 });
+      if (r.ok) rtt = performance.now() - t;
+    } catch (e) { if (e instanceof Fatal) return; }
+    renderConn();
+    await sleep(2000);
+  }
+}
+// 定期重讀 /api/config：電腦端 (控制台/托盤/其他連線) 改了控制權、螢幕、畫質要同步
+const cfgSig = c => JSON.stringify(c ? [c.control, c.monitor, c.quality, c.monitors, c.name] : null);
+async function configLoop(my) {
+  while (my === gen && (mode === 'webrtc' || mode === 'stream' || mode === 'fallback')) {
+    await sleep(12000);
+    if (my !== gen || document.visibilityState !== 'visible') continue;
+    try {
+      const r = await api('/api/config', { timeout: 8000 });
+      if (!r.ok || my !== gen) continue;
+      const n = await r.json();
+      if (!n || cfgSig(n) === cfgSig(cfg)) continue;
+      const was = canControl;
+      cfg = n; applyConfig();
+      if (was !== canControl) toast(canControl ? T.controlOn : T.needControl);
+    } catch (e) { if (e instanceof Fatal) return; }
+  }
+}
+
+// ================================================================ 連線流程：P2P → H.264 串流 → JPEG 備援；斷線指數退避重連
+const MAX_ATTEMPTS = 6;
+const RTC_SKIP_MS = 60000;   // 剛剛 P2P 才打不通：自動重連先跳過 (手動重連照樣重試)
+let attempts = 0, retryTimer = null, retryAt = 0, countdownTimer = null, everConnected = false;
+let rtcFailAt = 0, rtcWhy = '';
+function rtcFailReason(e) {
+  const m = e && e.message;
+  if (m === 'timeout') return 'ice_timeout';
+  if (m === 'failed') return 'failed';
+  return 'offer_error';
+}
+function clearRetry() {
+  clearTimeout(retryTimer); retryTimer = null;
+  clearInterval(countdownTimer); countdownTimer = null;
+}
+async function connect() {
+  if (stopped || !KEY) return;
+  clearRetry();
+  const my = ++gen;
+  closePc();
+  mode = 'connecting';
+  rtt = fps = mbps = null; codec = res = hostEnc = '';
+  lastWhy = ''; connEl.title = '';
+  setConn('wait', T.connecting);
+  if (!everConnected) showMsg(T.connecting);
+  try {
+    await loadConfig();  // 帶著舊 session id：若已被踢掉會回 403 kicked
+    if (my !== gen) return;
+    let tryRtc = !!window.RTCPeerConnection;
+    if (!tryRtc) lastWhy = 'unsupported';
+    else if (attempts > 0 && rtcFailAt && Date.now() - rtcFailAt < RTC_SKIP_MS) { tryRtc = false; lastWhy = rtcWhy; }
+    if (tryRtc) {
+      setConn('wait', T.tryP2P);
+      try {
+        await startWebRTC(my);
+        attempts = 0; everConnected = true; rtcFailAt = 0;
+        return;
+      } catch (e) {
+        if (e instanceof Fatal || my !== gen) return;
+        lastWhy = rtcWhy = rtcFailReason(e); rtcFailAt = Date.now();
+        console.warn('WebRTC 失敗 (' + lastWhy + ')，改用串流', e);
+        closePc();
+      }
+    }
+    // 瀏覽器支援 WebCodecs 就走 H.264 串流；不支援或串流起不來才用 JPEG
+    if (HAS_VD && !streamBroken) {
+      setConn('wait', T.tryStream);
+      try {
+        await startStream(my);
+        attempts = 0; everConnected = true;
+        return;
+      } catch (e) {
+        if (e instanceof Fatal || my !== gen) return;
+        console.warn('H.264 串流失敗，改用 JPEG 備援', e);
+        closePc();
+      }
+    }
+    await startFallback(my);
+    if (my !== gen) return;
+    attempts = 0; everConnected = true;
+  } catch (e) {
+    if (e instanceof Fatal || my !== gen) return;
+    console.warn('連線失敗', e);
+    scheduleRetry();
+  }
+}
+function lost(my) {
+  if (my !== gen || stopped) return;
+  releaseAll();
+  scheduleRetry();
+}
+function scheduleRetry() {
+  gen++;          // 讓進行中的迴圈全部停下
+  closePc();
+  mode = 'retry';
+  clearRetry();
+  if (stopped) return;
+  attempts++;
+  if (attempts > MAX_ATTEMPTS) { giveUp(); return; }
+  const base = Math.min(30000, 1000 * 2 ** (attempts - 1));
+  const delay = Math.round(base * (0.8 + Math.random() * 0.4));
+  retryAt = Date.now() + delay;
+  const tickDown = () => setConn('bad wait', T.retryIn(Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)), attempts, MAX_ATTEMPTS));
+  tickDown();
+  countdownTimer = setInterval(tickDown, 500);
+  retryTimer = setTimeout(connect, delay);
+}
+function giveUp() {
+  clearRetry();
+  stopped = true;  // 閘門顯示期間不自動重連 (bfcache 還原/點狀態列)；「立即重試」會呼叫 resume()
+  setConn('bad', T.gate.unreachable[1]);
+  showGate('unreachable');
+  if (IN_APP && typeof window.Android.relaunch === 'function') {
+    try { window.Android.relaunch(); } catch (e) {}
+  }
+}
+// 網路恢復、回到前景：等待重試中就立刻再試
+function retryNow() {
+  if (stopped) return;
+  if (retryTimer) connect();
+}
+window.addEventListener('online', retryNow);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { retryNow(); keepAwake(); }
+  else releaseAll();
+});
+window.addEventListener('pagehide', releaseAll);
+window.addEventListener('pageshow', e => { if (e.persisted && !stopped) { attempts = 0; connect(); } });
+
+// 保持螢幕常亮 (支援的瀏覽器)
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    if (wakeLock && !wakeLock.released) return;
+    wakeLock = await navigator.wakeLock.request('screen');
+  } catch (e) {}
+}
+
+// ================================================================ 控制：送出事件 (資料通道 / 串流 WebSocket 優先，否則 /api/input)
+const queue = []; let sending = false;
+let canControl = true, control = true;
+function send(ev) {
+  if (!control) return;
+  const lastEv = queue[queue.length - 1];
+  if (ev.t === 'move' && lastEv && lastEv.t === 'move') queue[queue.length - 1] = ev;
+  else if (ev.t === 'rel' && lastEv && lastEv.t === 'rel') { lastEv.dx += ev.dx; lastEv.dy += ev.dy; }
+  else queue.push(ev);
+  pump();
+}
+function sendText(s) {  // 超過 500 字切段送
+  const cps = Array.from(s);
+  for (let i = 0; i < cps.length; i += 500) send({ t: 'text', text: cps.slice(i, i + 500).join('') });
+}
+function sendNow(batch) {
+  if (dc && dc.readyState === 'open') {
+    try { dc.send(JSON.stringify(batch)); } catch (e) {}
+    return Promise.resolve();
+  }
+  if (ws && ws.readyState === 1) { wsSend(batch); return Promise.resolve(); }  // H.264 串流：輸入走同一條 WebSocket
+  if (mode !== 'fallback') return Promise.resolve();
+  return api('/api/input', { json: batch, timeout: 10000 }).catch(() => {});
+}
+async function pump() {
+  if (sending) return; sending = true;
+  try { while (queue.length) await sendNow(queue.splice(0, queue.length)); }
+  finally { sending = false; }
+}
+function activeEl() { return mode === 'webrtc' ? vid : cv; }
+const clamp01 = v => Math.min(1, Math.max(0, v));
+function pos(clientX, clientY) {
+  const r = activeEl().getBoundingClientRect();
+  if (!r.width || !r.height) return { x: 0.5, y: 0.5 };
+  return { x: clamp01((clientX - r.left) / r.width), y: clamp01((clientY - r.top) / r.height) };
+}
+
+// ---------- 觸控板模式 (預設)：像筆電觸控板一樣用相對移動控制游標
+//   單指滑動 = 移動游標      點一下 = 左鍵        快速點兩下 = 雙擊
+//   點一下後馬上按住拖曳 = 拖曳 (選取文字、拖檔案)
+//   雙指點一下 = 右鍵        雙指上下滑 = 捲動    長按 = 右鍵
+// ---------- 直接點模式：手指點哪裡游標就到哪裡
+const SENS = [0.6, 1, 1.5, 2.2];
+let touchMode = ls.get('touchMode') || (['pad', 'direct'].includes(APP_PREFS.mode) ? APP_PREFS.mode : 'pad');
+if (!['pad', 'direct'].includes(touchMode)) touchMode = 'pad';
+let sens = +ls.get('sens') || +APP_PREFS.sens || 1;
+if (!SENS.includes(sens)) sens = 1;
+let longTimer = null, twoFinger = null;
+const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+
+function startTwoFinger(e) {
+  clearTimeout(longTimer);
+  twoFinger = { y: (e.touches[0].clientY + e.touches[1].clientY) / 2, time: Date.now(), moved: false };
+}
+function moveTwoFinger(e) {
+  const y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+  const dy = y - twoFinger.y;
+  if (Math.abs(dy) > 4) { send({ t: 'scroll', dy: Math.round(dy * 4) }); twoFinger.y = y; twoFinger.moved = true; }
+}
+function endTwoFinger(e) {
+  if (e.touches.length) return;  // 還有手指在螢幕上，等全部放開
+  if (!twoFinger.moved && Date.now() - twoFinger.time < 300) send({ t: 'rclick' });
+  twoFinger = null;
+}
+
+// ----- 觸控板
+let pad = null, lastTapEnd = 0, lastTapPos = null;
+function padStart(e) {
+  const t = e.touches[0];
+  const now = Date.now();
+  const armed = now - lastTapEnd < 280 && lastTapPos && Math.hypot(t.clientX - lastTapPos.x, t.clientY - lastTapPos.y) < 50;
+  pad = { x: t.clientX, y: t.clientY, sx: t.clientX, sy: t.clientY, time: now, lt: performance.now(),
+          moved: false, armed, dragging: false, done: false };
+  longTimer = setTimeout(() => {
+    if (pad && !pad.moved && !pad.armed) { pad.done = true; send({ t: 'rclick' }); vibrate(30); }
+  }, 600);
+}
+function padMove(e) {
+  if (!pad || pad.done) return;
+  const t = e.touches[0];
+  if (!pad.moved && Math.hypot(t.clientX - pad.sx, t.clientY - pad.sy) > 6) {
+    pad.moved = true; clearTimeout(longTimer);
+    if (pad.armed) { send({ t: 'down', b: 0 }); pad.dragging = true; vibrate(15); }
+  }
+  const now = performance.now();
+  if (pad.moved) {
+    const dx = t.clientX - pad.x, dy = t.clientY - pad.y;
+    const speed = Math.hypot(dx, dy) / Math.max(1, now - pad.lt);  // px/ms
+    const gain = sens * 1.6 * (1 + Math.min(speed, 4) * 0.9);     // 滑越快移越遠 (指標加速)
+    send({ t: 'rel', dx: dx * gain, dy: dy * gain });
+  }
+  pad.x = t.clientX; pad.y = t.clientY; pad.lt = now;
+}
+function padEnd() {
+  clearTimeout(longTimer);
+  if (!pad) return;
+  if (pad.dragging) send({ t: 'up', b: 0 });
+  else if (!pad.moved && !pad.done && Date.now() - pad.time < 300) {
+    send({ t: 'click' });
+    lastTapEnd = Date.now(); lastTapPos = { x: pad.sx, y: pad.sy };
+  }
+  pad = null;
+}
+
+// ----- 直接點
+let t0 = null, dragging = false, lastTap = 0, moved = false;
+function directStart(e) {
+  const t = e.touches[0];
+  t0 = { x: t.clientX, y: t.clientY }; moved = false; dragging = false;
+  send({ t: 'move', ...pos(t.clientX, t.clientY) });
+  longTimer = setTimeout(() => {
+    if (!moved && t0) { send({ t: 'rclick', ...pos(t0.x, t0.y) }); t0 = null; vibrate(30); }
+  }, 550);
+}
+function directMove(e) {
+  if (!t0) return;
+  const t = e.touches[0];
+  if (!moved && Math.hypot(t.clientX - t0.x, t.clientY - t0.y) > 8) {
+    moved = true; clearTimeout(longTimer);
+    send({ t: 'down', b: 0, ...pos(t0.x, t0.y) }); dragging = true;
+  }
+  if (moved) send({ t: 'move', ...pos(t.clientX, t.clientY) });
+}
+function directEnd() {
+  clearTimeout(longTimer);
+  if (dragging) { send({ t: 'up', b: 0 }); dragging = false; }
+  else if (t0 && !moved) {
+    const now = Date.now();
+    if (now - lastTap < 300) { send({ t: 'click' }); lastTap = 0; }  // 第二下補成雙擊
+    else { send({ t: 'click', ...pos(t0.x, t0.y) }); lastTap = now; }
+  }
+  t0 = null;
+}
+
+// 觸控被系統中斷 (來電、通知、手勢)：放開拖曳中的按鍵、清掉狀態，不送點擊
+function cancelTouches() {
+  clearTimeout(longTimer); longTimer = null;
+  if (pad && pad.dragging) send({ t: 'up', b: 0 });
+  if (dragging) send({ t: 'up', b: 0 });
+  pad = null; t0 = null; twoFinger = null; dragging = false; moved = false;
+}
+
+wrap.addEventListener('touchstart', e => {
+  if (!control) return;
+  e.preventDefault();
+  if (e.touches.length === 1) touchMode === 'pad' ? padStart(e) : directStart(e);
+  else if (e.touches.length === 2) {
+    if (pad && pad.dragging) send({ t: 'up', b: 0 });
+    if (dragging) { send({ t: 'up', b: 0 }); dragging = false; }
+    pad = null; t0 = null;
+    startTwoFinger(e);
+  }
+}, { passive: false });
+wrap.addEventListener('touchmove', e => {
+  if (!control) return;
+  e.preventDefault();
+  if (e.touches.length === 2 && twoFinger) moveTwoFinger(e);
+  else if (e.touches.length === 1 && !twoFinger) touchMode === 'pad' ? padMove(e) : directMove(e);
+}, { passive: false });
+wrap.addEventListener('touchend', e => {
+  if (!control) return;
+  e.preventDefault();
+  if (twoFinger) { endTwoFinger(e); return; }
+  touchMode === 'pad' ? padEnd(e) : directEnd(e);
+}, { passive: false });
+wrap.addEventListener('touchcancel', e => {
+  if (!control) return;
+  e.preventDefault();
+  cancelTouches();
+}, { passive: false });
+
+// 電腦瀏覽器用滑鼠也能控制 (左/中/右鍵)
+const mouseDown = new Set();
+const btnOf = e => (e.button === 1 ? 1 : e.button === 2 ? 2 : 0);
+wrap.addEventListener('mousedown', e => {
+  if (!control) return;
+  const b = btnOf(e); mouseDown.add(b);
+  if (b === 1) e.preventDefault();
+  send({ t: 'down', b, ...pos(e.clientX, e.clientY) });
+});
+window.addEventListener('mouseup', e => {
+  const b = btnOf(e);
+  if (!mouseDown.has(b)) return;
+  mouseDown.delete(b);
+  if (control) send({ t: 'up', b, ...pos(e.clientX, e.clientY) });
+});
+wrap.addEventListener('mousemove', e => { if (control) send({ t: 'move', ...pos(e.clientX, e.clientY) }); });
+wrap.addEventListener('wheel', e => {
+  if (!control) return;
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+  const dy = -Math.round(e.deltaY * k), dx = Math.round(e.deltaX * k);
+  if (dy || dx) send(dx ? { t: 'scroll', dy, dx } : { t: 'scroll', dy });
+}, { passive: false });
+wrap.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('blur', releaseAll);
+
+// 放開所有按住的東西 (切到背景、斷線)
+function releaseAll() {
+  cancelTouches();
+  if (mouseDown.size) { mouseDown.forEach(b => send({ t: 'up', b })); mouseDown.clear(); }
+}
+
+// ================================================================ 鍵盤 (支援中文輸入法)
+const kbd = $('kbd');
+let composing = false;
+const PASS_KEYS = ['Enter', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+                   'Delete', 'Home', 'End', 'PageUp', 'PageDown'];
+kbd.addEventListener('compositionstart', () => { composing = true; });
+kbd.addEventListener('compositionend', e => { composing = false; if (e.data) sendText(e.data); kbd.value = ''; });
+kbd.addEventListener('input', e => {
+  if (composing) return;
+  if (e.inputType === 'deleteContentBackward') send({ t: 'keys', keys: ['Backspace'] });
+  else if (e.data) sendText(e.data);
+  else if (kbd.value) sendText(kbd.value);  // 有些輸入法沒有 e.data
+  kbd.value = '';
+});
+kbd.addEventListener('keydown', e => {
+  if (composing || e.isComposing) return;
+  const mods = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.metaKey) mods.push('Win');
+  const combo = mods.length > 0;
+  if (e.shiftKey) mods.push('Shift');  // Shift+方向鍵/Tab、Ctrl+Shift+T…
+  if (combo && e.key.length === 1) {  // 實體鍵盤組合鍵，例 Ctrl+C；單純 Shift+字母走 input 事件
+    e.preventDefault(); send({ t: 'keys', keys: [...mods, e.key.toLowerCase()] }); return;
+  }
+  if (PASS_KEYS.includes(e.key) || /^F([1-9]|1[0-2])$/.test(e.key)) {
+    e.preventDefault(); send({ t: 'keys', keys: [...mods, e.key].slice(0, 5) });
+  } else if (e.key === 'Backspace' && !kbd.value) {
+    e.preventDefault(); send({ t: 'keys', keys: ['Backspace'] });
+  }
+});
+
+// ================================================================ 工具列
+const bar = $('bar'), toggleBtn = $('toggle');
+toggleBtn.onclick = () => {
+  const hidden = bar.classList.toggle('hidden');
+  toggleBtn.setAttribute('aria-expanded', String(!hidden));
+};
+const modeBtn = $('modeBtn'), sensBtn = $('sensBtn');
+let uiMode = touchMode, userView = false;
+function setMode(m) {
+  uiMode = m;
+  control = m !== 'view' && canControl;
+  if (m !== 'view') { touchMode = m; ls.set('touchMode', m); }
+  if (!control) { cancelTouches(); queue.length = 0; }
+  wrap.className = control ? 'control' : 'view';
+  modeBtn.textContent = T.modes[m];
+  modeBtn.setAttribute('aria-label', T.modeAria(m));
+  modeBtn.classList.toggle('on', control);
+  sensBtn.style.display = m === 'pad' ? '' : 'none';
+}
+modeBtn.onclick = () => {
+  const next = { pad: 'direct', direct: 'view', view: 'pad' }[uiMode];
+  userView = next === 'view';
+  setMode(next);
+};
+function renderSens() { sensBtn.textContent = T.sens(SENS.indexOf(sens) + 1, SENS.length); }
+sensBtn.onclick = () => {
+  sens = SENS[(SENS.indexOf(sens) + 1) % SENS.length];
+  ls.set('sens', String(sens));
+  renderSens();
+};
+renderSens();
+$('kbBtn').onclick = () => kbd.focus();
+$('moreBtn').onclick = () => {
+  const on = $('keys').classList.toggle('show');
+  $('moreBtn').setAttribute('aria-expanded', String(on));
+};
+document.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => send({ t: 'keys', keys: b.dataset.k.split(',') }); });
+
+const fsBtn = $('fsBtn');
+if (IN_APP) fsBtn.hidden = true;  // App 本身就是全螢幕
+fsBtn.onclick = () => {
+  const el = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement)
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+};
+// 反過來：把手機畫面分享給電腦 (只在 App 裡)
+if (IN_APP && typeof window.Android.openShare === 'function') {
+  const openShare = () => { try { window.Android.openShare(); } catch (e) {} };
+  $('sharePhoneBtn').hidden = false; $('sharePhoneBtn').onclick = openShare;
+  $('mShare').hidden = false; $('mShare').onclick = () => { $('menuDlg').close(); openShare(); };
+}
+
+// 套用 /api/config：控制權、螢幕、畫質
+// ================================================================ 聲音 (v2.4)
+// 主機 /api/config 的 audio=true 才顯示喇叭。開關送 {"t":"audio","on"}：主機只在有人開時才擷取。
+// WebRTC：音訊軌 → <audio>；H.264 串流：[flags 0x02][pts 8B][Opus] → WebCodecs AudioDecoder → AudioContext 排程
+const AUDIO_LEAD = 0.08;     // 秒；播放緩衝
+const AUDIO_MAX_LAG = 0.3;   // 秒；排程超前這麼多就丟掉追上 (聲音不累積延遲)
+const pa = { on: false, ctx: null, dec: null, next: 0, el: null, gain: null, vol: 1, src: null };
+try { pa.on = localStorage.getItem('pd_audio') === '1'; } catch (e) {}
+try { const v = parseFloat(localStorage.getItem('pd_audio_vol')); if (v >= 0 && v <= 2) pa.vol = v; } catch (e) {}
+function paAudioEl() {
+  if (!pa.el) { pa.el = document.createElement('audio'); pa.el.autoplay = true; pa.el.setAttribute('playsinline', ''); document.body.appendChild(pa.el); }
+  return pa.el;
+}
+function paCtx() {
+  if (!pa.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { pa.ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 }); } catch (e) { try { pa.ctx = new AC(); } catch (e2) { return null; } }
+  }
+  if (!pa.gain) { pa.gain = pa.ctx.createGain(); pa.gain.gain.value = pa.vol; pa.gain.connect(pa.ctx.destination); }
+  if (pa.ctx.state === 'suspended') pa.ctx.resume().catch(() => {});
+  return pa.ctx;
+}
+function paReset() {
+  const d = pa.dec; pa.dec = null; pa.next = 0;
+  if (d && d.state !== 'closed') { try { d.close(); } catch (e) {} }
+}
+function paPlay(ad) {
+  const ctx = pa.ctx;
+  if (!ctx || !pa.on) { ad.close(); return; }
+  const n = ad.numberOfFrames, ch = ad.numberOfChannels;
+  let buf;
+  try {
+    buf = ctx.createBuffer(ch, n, ad.sampleRate);
+    for (let c = 0; c < ch; c++) {
+      const f = new Float32Array(n);
+      ad.copyTo(f, { planeIndex: c, format: 'f32-planar' });
+      buf.copyToChannel(f, c);
+    }
+  } catch (e) { ad.close(); return; }
+  ad.close();
+  const now = ctx.currentTime;
+  if (pa.next < now + 0.01 || pa.next > now + AUDIO_MAX_LAG) pa.next = now + AUDIO_LEAD;
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(pa.gain || ctx.destination); src.start(pa.next);
+  pa.next += buf.duration;
+}
+function onAudioPacket(data, ts) {
+  if (!pa.on || !('AudioDecoder' in window)) return;
+  if (!paCtx()) return;
+  if (!pa.dec) {
+    const d = new AudioDecoder({
+      output: ad => { if (d === pa.dec) paPlay(ad); else ad.close(); },
+      error: e => { if (d !== pa.dec) return; console.warn('聲音解碼錯誤', e); paReset(); },
+    });
+    try { d.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 }); } catch (e) { return; }
+    pa.dec = d;
+  }
+  if (pa.dec.decodeQueueSize > 10) { paReset(); return; }
+  try { pa.dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: ts, data })); } catch (e) { paReset(); }
+}
+function audioTrack(track) {  // WebRTC 音訊軌：經 WebAudio 的音量節點播放 (可放大到 200%)
+  const el = paAudioEl();
+  const ms = new MediaStream([track]);
+  el.srcObject = ms;
+  if (pa.src) { try { pa.src.disconnect(); } catch (e) {} pa.src = null; }
+  const ctx = paCtx();
+  try {
+    if (!ctx) throw new Error('no ctx');
+    pa.src = ctx.createMediaStreamSource(ms);
+    pa.src.connect(pa.gain);
+    el.muted = true;            // 元素只負責「拉」資料 (Chrome 需要)，聲音從 WebAudio 出
+  } catch (e) {
+    pa.src = null;              // 退回元素直接播放 (最多 100%)
+    el.muted = !pa.on;
+    el.volume = Math.min(1, pa.vol);
+  }
+  if (pa.gain) pa.gain.gain.value = pa.on ? pa.vol : 0;
+  el.play().catch(() => {});
+}
+function audioClose() {
+  paReset();
+  if (pa.src) { try { pa.src.disconnect(); } catch (e) {} pa.src = null; }
+  if (pa.el) { pa.el.srcObject = null; }
+}
+function setVolume(v) {
+  pa.vol = Math.max(0, Math.min(2, v));
+  try { localStorage.setItem('pd_audio_vol', String(pa.vol)); } catch (e) {}
+  if (pa.gain) pa.gain.gain.value = pa.on || !pa.src ? pa.vol : 0;
+  if (pa.el && !pa.src) pa.el.volume = Math.min(1, pa.vol);
+  renderAudio();
+}
+function sendAudioState() { if (cfg && cfg.audio) sendNow([{ t: 'audio', on: pa.on }]); }
+function renderAudio() {
+  const b = $('sndBtn');
+  if (!b) return;
+  b.hidden = !(cfg && cfg.audio);
+  b.textContent = pa.on ? '🔊 聲音' : '🔇 聲音';
+  b.classList.toggle('on', pa.on);
+  b.setAttribute('aria-pressed', pa.on ? 'true' : 'false');
+  const sec = $('sndSec'), pct = Math.round(pa.vol * 100);
+  if (sec) sec.hidden = !(cfg && cfg.audio);
+  if ($('volRange') && document.activeElement !== $('volRange')) $('volRange').value = String(pct);
+  if ($('volVal')) $('volVal').textContent = pct + '%';
+}
+function setAudio(on) {
+  pa.on = !!on;
+  try { localStorage.setItem('pd_audio', pa.on ? '1' : '0'); } catch (e) {}
+  if (pa.on) {
+    paCtx();
+    if (pa.gain) pa.gain.gain.value = pa.vol;
+    if (pa.el) { if (!pa.src) pa.el.muted = false; pa.el.play().catch(() => {}); }
+  } else {
+    paReset();
+    if (pa.src && pa.gain) pa.gain.gain.value = 0;
+    if (pa.el && !pa.src) pa.el.muted = true;
+  }
+  renderAudio();
+  sendAudioState();
+}
+// 瀏覽器要使用者手勢才能出聲：記住「開」的話，第一次觸碰時補啟動
+document.addEventListener('pointerdown', () => {
+  if (!pa.on) return;
+  if (pa.ctx && pa.ctx.state === 'suspended') pa.ctx.resume().catch(() => {});
+  if (pa.el && pa.el.paused && pa.el.srcObject) pa.el.play().catch(() => {});
+}, { capture: true, passive: true });
+{ const b = $('sndBtn'); if (b) b.onclick = () => setAudio(!pa.on); }
+{ const r = $('volRange'); if (r) r.oninput = () => setVolume(+r.value / 100); }
+
+function applyConfig() {
+  renderAudio(); sendAudioState();
+  canControl = !!cfg.control;
+  document.title = (cfg.name ? cfg.name + ' · ' : '') + T.title;
+  document.body.classList.toggle('noctl', !canControl);
+  $('viewOnly').hidden = canControl;
+  $('mClip').hidden = $('mUpload').hidden = !canControl;  // 只能看時主機會拒絕剪貼簿與傳檔
+  if (!canControl) ['clipDlg', 'upDlg'].forEach(id => { if ($(id).open) $(id).close(); });
+  if (!canControl) setMode('view');
+  else setMode(userView ? 'view' : touchMode);
+  renderMonitors(); renderQualities();
+  if (mode === 'fallback') fbLimits(false);
+  maybeShowTip();
+}
+
+// ================================================================ 對話框共用
+function openDlg(id) {
+  const d = $(id);
+  document.querySelectorAll('dialog[open]').forEach(o => { if (o !== d) o.close(); });
+  if (!d.open) { try { d.showModal(); } catch (e) { d.setAttribute('open', ''); } }
+}
+document.querySelectorAll('dialog').forEach(d => {
+  d.addEventListener('click', e => {  // 點背景 (對話框外) 關閉
+    if (e.target !== d) return;
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  });
+  d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
+});
+$('menuBtn').onclick = () => openDlg('menuDlg');
+$('mClip').onclick = () => openDlg('clipDlg');
+$('mUpload').onclick = () => openDlg('upDlg');
+$('mHelp').onclick = () => openDlg('tipDlg');
+$('mReconnect').onclick = () => { $('menuDlg').close(); attempts = 0; connect(); };
+
+// 第一次使用觸控板模式時顯示操作說明
+let tipChecked = false;
+function maybeShowTip() {
+  if (tipChecked) return; tipChecked = true;
+  if (canControl && touchMode === 'pad' && !ls.get('tipShown')) {
+    openDlg('tipDlg');
+    $('tipDlg').addEventListener('close', () => ls.set('tipShown', '1'), { once: true });
+  }
+}
+
+// ================================================================ 螢幕切換 / 畫質
+function renderMonitors() {
+  const mons = (cfg && Array.isArray(cfg.monitors)) ? cfg.monitors : [];
+  $('monSec').hidden = mons.length <= 1;
+  const list = $('monList'); list.textContent = '';
+  mons.forEach((m, i) => {
+    const idx = m.index || i + 1;
+    const b = document.createElement('button'); b.type = 'button';
+    b.textContent = T.monitor(m, i); b.style.whiteSpace = 'pre-line';
+    b.setAttribute('aria-pressed', String(idx === cfg.monitor));
+    b.onclick = async () => {
+      try {
+        const r = await api('/api/monitor', { json: { index: idx } });
+        if (!r.ok) { toast(T.failed + '：' + await errText(r)); return; }
+        cfg.monitor = idx; renderMonitors(); toast(T.monSwitched(idx));
+      } catch (e) { if (!(e instanceof Fatal)) toast(T.failed); }
+    };
+    list.appendChild(b);
+  });
+}
+// 畫質名稱以 /api/config 為準；值可能是字串 (名稱) 或物件 {label, max_height, fps}
+const QUAL_INFO = { smooth: '720p · 30 fps', balanced: '720p · 60 fps', sharp: '1080p · 30 fps' };
+function qualLabel(k, v) {
+  let label = String(v == null ? k : v), detail = QUAL_INFO[k] || '';
+  if (v && typeof v === 'object') {
+    label = String(v.label || k);
+    if (v.max_height) detail = v.max_height + 'p' + (v.fps ? ' · ' + v.fps + ' fps' : '');
+  }
+  if (/\d+p\b|fps/i.test(label)) detail = '';  // 名稱本身已含解析度
+  return { label, detail };
+}
+function renderQualities() {
+  const qs = (cfg && cfg.qualities && typeof cfg.qualities === 'object') ? cfg.qualities : {};
+  const keys = Object.keys(qs);
+  $('qualSec').hidden = !keys.length;
+  const list = $('qualList'); list.textContent = '';
+  keys.forEach(k => {
+    const b = document.createElement('button'); b.type = 'button';
+    const q = qualLabel(k, qs[k]);
+    b.textContent = q.label + (q.detail ? '\n' + q.detail : ''); b.style.whiteSpace = 'pre-line';
+    b.setAttribute('aria-pressed', String(k === cfg.quality));
+    b.onclick = async () => {
+      try {
+        const r = await api('/api/quality', { json: { preset: k } });
+        if (!r.ok) { toast(T.failed + '：' + await errText(r)); return; }
+        cfg.quality = k; renderQualities();
+        if (mode === 'fallback') fbLimits(true);
+        toast(T.qualSwitched(q.label));
+      } catch (e) { if (!(e instanceof Fatal)) toast(T.failed); }
+    };
+    list.appendChild(b);
+  });
+}
+
+// ================================================================ 剪貼簿面板
+const clipText = $('clipText'), clipStatus = $('clipStatus');
+function clipMsg(text, cls) { clipStatus.textContent = text; clipStatus.className = 'status' + (cls ? ' ' + cls : ''); }
+async function writePhoneClipboard(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  try {  // 舊瀏覽器退回 execCommand
+    clipText.focus(); clipText.select();
+    return document.execCommand('copy');
+  } catch (e) { return false; }
+}
+$('clipGet').onclick = async () => {
+  clipMsg('…');
+  try {
+    const r = await api('/api/clipboard');
+    if (!r.ok) { clipMsg(T.failed + '：' + await errText(r), 'err'); return; }
+    const j = await r.json();
+    const text = (j && typeof j.text === 'string') ? j.text : '';
+    clipText.value = text;
+    if (!text) { clipMsg(T.clipEmpty); return; }
+    clipMsg(await writePhoneClipboard(text) ? T.clipGotCopied : T.clipGot, 'ok');
+  } catch (e) { if (!(e instanceof Fatal)) clipMsg(T.failed, 'err'); }
+};
+$('clipSend').onclick = async () => {
+  const text = clipText.value;
+  if (!text) { clipMsg(T.clipNothing, 'err'); return; }
+  if (new TextEncoder().encode(JSON.stringify({ text })).length > 1048576) { clipMsg(T.clipTooBig, 'err'); return; }
+  clipMsg('…');
+  try {
+    const r = await api('/api/clipboard', { json: { text } });
+    if (!r.ok) { clipMsg(T.failed + '：' + await errText(r), 'err'); return; }
+    clipMsg(T.clipSent, 'ok');
+  } catch (e) { if (!(e instanceof Fatal)) clipMsg(T.failed, 'err'); }
+};
+$('clipPaste').onclick = async () => {
+  try { clipText.value = await navigator.clipboard.readText(); clipMsg(T.clipPasted, 'ok'); }
+  catch (e) { clipText.focus(); clipMsg(T.clipNoAccess, 'err'); }
+};
+$('clipCopy').onclick = async () => {
+  if (!clipText.value) { clipMsg(T.clipNothing, 'err'); return; }
+  clipMsg(await writePhoneClipboard(clipText.value) ? T.clipCopied : T.clipNoAccess, '');
+};
+
+// ================================================================ 傳檔案 (XMLHttpRequest 才有上傳進度)
+const MAX_UPLOAD = 2 * 1024 ** 3;
+const upInput = $('upInput'), upList = $('upList'), upCancel = $('upCancel');
+let upQueue = [], upXhr = null, upBusy = false, upCanceled = false;
+const fmtSize = n => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' GB' : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' MB'
+  : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+$('upPick').onclick = () => upInput.click();
+upInput.onchange = () => {
+  const files = Array.from(upInput.files || []);
+  upInput.value = '';
+  for (const f of files) {
+    const li = document.createElement('li');
+    const name = document.createElement('div'); name.className = 'name';
+    const n1 = document.createElement('span'); n1.textContent = f.name;
+    const n2 = document.createElement('span'); n2.className = 'sub'; n2.textContent = fmtSize(f.size);
+    name.append(n1, n2);
+    const bar = document.createElement('progress'); bar.max = 100; bar.value = 0;
+    bar.setAttribute('aria-label', f.name);
+    const st = document.createElement('div'); st.className = 'st'; st.textContent = T.upWaiting;
+    li.append(name, bar, st);
+    upList.appendChild(li);
+    const item = { file: f, bar, st };
+    if (f.size > MAX_UPLOAD) { st.textContent = T.upFail(T.upTooBig); st.className = 'st err'; continue; }
+    upQueue.push(item);
+  }
+  runUploads();
+};
+upCancel.onclick = () => {
+  upCanceled = true;
+  for (const it of upQueue) { it.st.textContent = T.upCanceled; it.st.className = 'st err'; }
+  upQueue = [];
+  if (upXhr) upXhr.abort();
+};
+async function runUploads() {
+  if (upBusy) return;
+  upBusy = true; upCanceled = false; upCancel.hidden = false;
+  let ok = 0, n = 0;
+  while (upQueue.length && !stopped) {
+    const it = upQueue.shift(); n++;
+    if (await uploadOne(it)) ok++;
+  }
+  upBusy = false; upCancel.hidden = true; upXhr = null;
+  if (n && !upCanceled && !$('upDlg').open) toast(T.upAllDone(ok, n));
+}
+function uploadOne(it) {
+  return new Promise(resolve => {
+    const xhr = new XMLHttpRequest(); upXhr = xhr;
+    const fail = (m) => { it.st.textContent = T.upFail(m); it.st.className = 'st err'; resolve(false); };
+    xhr.open('POST', '/api/upload');
+    xhr.setRequestHeader('X-PD-Key', KEY);
+    if (sid) xhr.setRequestHeader('X-PD-Session', sid);
+    xhr.upload.onprogress = e => {
+      if (!e.lengthComputable) return;
+      const p = Math.floor(e.loaded * 100 / e.total);
+      it.bar.value = p; it.st.textContent = T.upSending(p); it.st.className = 'st';
+    };
+    xhr.onload = async () => {
+      let j = null; try { j = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300) {
+        it.bar.value = 100;
+        it.st.textContent = T.upDone((j && j.saved) || it.file.name); it.st.className = 'st ok';
+        resolve(true); return;
+      }
+      const kind = await failKind(xhr.status, async () => j);
+      if (kind) { fail(T.gate[kind][1]); enterFatal(kind); return; }
+      if (xhr.status === 413) { fail(T.upTooBig); return; }
+      fail(j && j.error === 'view_only' ? T.needControl : ((j && j.error) || ('HTTP ' + xhr.status)));
+    };
+    xhr.onerror = () => fail(T.upNet);
+    xhr.onabort = () => { it.st.textContent = T.upCanceled; it.st.className = 'st err'; resolve(false); };
+    const fd = new FormData();
+    fd.append('file', it.file, it.file.name);
+    xhr.send(fd);
+  });
+}
+
+// ================================================================ 啟動
+setMode(uiMode);
+if (!KEY) {
+  stopped = true;
+  setConn('bad', T.gate.nokey[1]);
+  showGate('nokey');
+} else {
+  connect();
+}
+</script>
+</body>
+</html>
