@@ -6,7 +6,7 @@
 > PocketDesk 和 Windows 內建的「遠端桌面連線」(RDP) 是不同的東西：它不需要 Windows 專業版、不會登出目前的使用者，
 > 你在手機上看到的就是電腦螢幕上正在顯示的畫面。
 
-版本：主機 2.3.0 ／ Android App 2.3.0（versionCode 5；需自行以 `android/build_apk.py` 建置簽章，見 [建置說明](docs/BUILDING.md)）　授權：[MIT](LICENSE)
+版本：主機 2.5.0 ／ Android App 2.5.0（versionCode 9；需自行以 `android/build_apk.py` 建置簽章，見 [建置說明](docs/BUILDING.md)）　授權：[MIT](LICENSE)
 
 ---
 
@@ -16,6 +16,7 @@
 - **外網也順暢（2.1）**：WebRTC 交握走加密的 MQTT（broker.emqx.io），行動網路打不通 P2P 時由 **TURN** 中繼
   （Open Relay 免費不用信用卡，或 Cloudflare，見 [使用說明](docs/USER_GUIDE.md#設定-turn-中繼建議)）；電腦端自動使用 NVENC / QSV / AMF 硬體編碼。
 - **三種操作模式**：🖱 觸控板（像筆電觸控板，支援手勢）、👆 直接點（點哪裡游標就到哪裡）、👁 觀看（只看不動）。
+- **畫面放大**（2.5）：雙指張合或「🔍 放大」，最多 6 倍；觸控板模式會自動跟著游標。電腦看手機用 Ctrl+滾輪。
 - **完整鍵盤**：可直接用手機輸入法打中文；「更多鍵」提供 Ctrl+C、Alt+Tab、Win 等組合鍵。
 - **多螢幕切換**、**畫質切換**：省流量（720p 30fps）/ **流暢（720p 60fps，預設）** / 清晰（1080p 30fps）。
 - **剪貼簿雙向**：取得電腦剪貼簿、把手機上的文字傳到電腦剪貼簿。

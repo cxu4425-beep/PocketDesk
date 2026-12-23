@@ -23,7 +23,7 @@ def _version():
             return m.group(1)
     except OSError:
         pass
-    return "2.4.1"
+    return "2.5.0"
 
 
 VERSION = _version()

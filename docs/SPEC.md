@@ -747,3 +747,11 @@ v2.2 讓備援改成 H.264 視訊串流 + WebSocket（同樣走通道或區網�
 - 網頁：`client.html`（WebRTC 有 `cfg.audio` 才要音訊；串流解 bit1）、`remote.html`（一律要音訊，舊主機回 inactive）、
   `phone.html`（依 `phone.audio` 顯示 / 停用喇叭）、`launcher.html` 設定、`admin.html` 開關。
 - 測試：`tests/test_audio.py`（假擷取來源）、`tests/test_phone_relay.py` 的聲音情境。實機才能驗證：手機聽電腦、電腦聽手機、小米錄音權限。
+
+## 18. v2.5 增補契約：畫面放大
+
+- 只在觀看端以 CSS transform 縮放（1–6 倍），串流解析度不變。`client.html` 與 `remote.html` 的 `zoom*` 程式碼相同；`phone.html` 另有滑鼠版。
+- `video` / `canvas` 填滿 `#wrap`（`object-fit: contain`）；座標換算一律用 `fitSize()` + `zoom`，不可再用元素的 `getBoundingClientRect()`（含黑邊）。
+- 雙指手勢先判斷 `pinch` / `scroll` / `pan`，放開前不改變。平移不可超出畫面。
+- 跟隨游標：觸控板移動後 16 ms 送 `{"t":"cursor"}`；`Controller.cursor()` 回傳比例位置。雙指縮放結束只試探、不移動畫面。
+- 主機 2.5.0；App 2.5.0 / versionCode 9。

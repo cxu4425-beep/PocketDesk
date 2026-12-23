@@ -959,6 +959,10 @@ class Server:
                              sess.route or sess.kind)
                 if sess.kind in ("fallback", "stream"):
                     self._notify_connect(sess)
+            elif t == "cursor":                      # v2.5：放大時觀看端的畫面跟著游標
+                pos = self.controller.cursor() if allow else None
+                if pos is not None:
+                    replies.append({"t": "cursor", "x": round(pos[0], 4), "y": round(pos[1], 4)})
             elif allow:
                 try:
                     self.controller.handle(ev, owner=sess.id if sess is not None else None)

@@ -330,3 +330,20 @@ def test_release_all_by_owner(ctl, sent):
     ctl.release_all(owner="A")
     assert {e[1] for e in sent} == {w.MOUSEEVENTF_LEFTUP}
     assert ctl._held_buttons == set() and ctl._owners == {}
+
+
+def test_cursor_position(monkeypatch):
+    """v2.5：游標在分享螢幕上的比例位置；在別的螢幕或讀不到時為 None。"""
+    from types import SimpleNamespace
+    pt = {"xy": (400, 675), "ok": 1}
+
+    def get(ref):
+        ref._obj.x, ref._obj.y = pt["xy"]
+        return pt["ok"]
+    c = w.Controller(lambda: MON)
+    monkeypatch.setattr(w, "user32", SimpleNamespace(GetCursorPos=get))
+    assert c.cursor() == (0.25, 0.75)
+    pt["xy"] = (-5, 100)
+    assert c.cursor() is None
+    pt.update(xy=(400, 675), ok=0)
+    assert c.cursor() is None

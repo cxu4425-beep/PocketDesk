@@ -251,6 +251,7 @@ DataChannel 與 `POST /api/input` 共用，格式為 JSON **陣列**，每個元
 | `text` | `text`（≤ 500 字） | Unicode 輸入 |
 | `keys` | `keys`：名稱陣列（≤ 5） | 組合鍵，例 `["Ctrl","c"]` |
 | `ping` | `ts` | 主機原樣回 `{"t":"pong","ts":...}` |
+| `cursor`（2.5） | — | 主機回 `{"t":"cursor","x","y"}`（0..1，相對目前螢幕）；游標不在該螢幕、`allow_control=false` 或舊主機都不回。`/api/input` 沒有回應內容，不適用 |
 | `info` | `mode`,`device`，可選 `why` | 用戶端回報連線方式 / 裝置名稱；`why`（2.2）= WebRTC 失敗原因 |
 
 按鍵名稱：`Enter`、`Backspace`、`Tab`、`Escape`、`Delete`、`ArrowUp`/`ArrowDown`/`ArrowLeft`/`ArrowRight`、`Home`、`End`、

@@ -75,7 +75,13 @@ def test_apply_quality_sets_bitrate_and_fps(media_state):
 
 async def test_track_fps_zero_follows_preset(media_state):
     webrtc.apply_quality(config.QUALITY_PRESETS["balanced"])
-    t = webrtc.ScreenTrack(Grabber(), lambda: 0)
+    g = Grabber()
+
+    def fresh():                              # 每次都有新畫面：不進 _wait_fresh，免得等待時間觸發時間戳重新對時
+        g.frame_id += 1
+
+    g.demand = fresh
+    t = webrtc.ScreenTrack(g, lambda: 0)
     f1 = await t.recv()
     f2 = await t.recv()
     assert f2.pts - f1.pts == 90000 // 60 and webrtc.current_fps() == 60

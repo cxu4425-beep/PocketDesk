@@ -31,10 +31,9 @@
   button:disabled { opacity: .45; cursor: default; }
 
   /* 畫面 */
-  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-  #wrap.view { overflow: auto; touch-action: pan-x pan-y pinch-zoom; }
-  #wrap.control { touch-action: none; }
-  video, canvas { max-width: 100%; max-height: 100%; display: none; background: #000; }
+  #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+          overflow: hidden; touch-action: none; }
+  video, canvas { width: 100%; height: 100%; object-fit: contain; display: none; background: #000; }
   video.active, canvas.active { display: block; }
 
   /* 連線方式標籤 */
@@ -162,6 +161,7 @@
   <button id="sharePhoneBtn" type="button" hidden>📱 分享手機</button>
   <button id="sndBtn" type="button" hidden aria-pressed="false" aria-label="開關聲音">🔇 聲音</button>
   <button id="fsBtn" type="button">⛶ 全螢幕</button>
+  <button id="zoomBtn" type="button" aria-pressed="false" aria-label="放大畫面">🔍 放大</button>
   <button id="menuBtn" type="button" aria-haspopup="dialog" aria-label="更多功能">⋯ 選單</button>
 </div>
 
@@ -233,14 +233,17 @@
     <dt>點一下再按住拖曳</dt><dd>拖曳／選取</dd>
     <dt>雙指點一下／長按</dt><dd>右鍵</dd>
     <dt>雙指上下滑</dt><dd>捲動</dd>
+    <dt>雙指張開／捏合</dt><dd>放大／縮小（畫面會跟著游標）</dd>
   </dl>
   <h3>👆 直接點模式</h3>
   <dl class="help-table">
     <dt>點一下</dt><dd>在該位置點擊</dd>
     <dt>按住拖曳</dt><dd>拖曳</dd>
     <dt>長按</dt><dd>右鍵</dd>
+    <dt>雙指張開／捏合</dt><dd>放大／縮小</dd>
+    <dt>放大後雙指滑</dt><dd>移動畫面</dd>
   </dl>
-  <p class="sub">底下的「🖱 觸控板」按鈕可切換成直接點或👁 觀看模式；觀看模式可用雙指縮放畫面。</p>
+  <p class="sub">底下的「🖱 觸控板」按鈕可切換成直接點或👁 觀看模式；觀看模式可單指拖動畫面、點兩下放大或還原。「🔍 放大」按鈕可快速切換倍率。</p>
   <div class="row"><button type="button" class="primary" data-close>知道了</button></div>
 </dialog>
 
@@ -271,6 +274,7 @@ const T = {
   retryIn: (s, i, n) => `連線中斷，${s} 秒後重試（${i}/${n}）`,
   modes: { pad: '🖱 觸控板', direct: '👆 直接點', view: '👁 觀看' },
   modeAria: m => `觸控模式：${{ pad: '觸控板', direct: '直接點', view: '觀看' }[m]}，點一下切換`,
+  zoom: '🔍 放大',
   sens: (i, n) => `靈敏度 ${i}/${n}`,
   monitor: (m, i) => `螢幕 ${m.index || i + 1}${m.primary ? '（主）' : ''}\n${m.width}×${m.height}`,
   monSwitched: n => `已切換到螢幕 ${n}`,
@@ -568,6 +572,7 @@ function onDcMessage(e) {
     if (!ev || typeof ev !== 'object') continue;
     if ((ev.t === 'pong' || ev.t === 'ping') && typeof ev.ts === 'number') { rtt = performance.now() - ev.ts; renderConn(); }
     else if (ev.t === 'kicked') enterFatal('kicked');
+    else if (ev.t === 'cursor' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) onCursor(ev.x, ev.y);
     else if (ev.t === 'enc' && typeof ev.name === 'string') { hostEnc = ev.name.replace(/[^\w.-]/g, '').slice(0, 24); renderConn(); }
     else if (ev.t === 'rate' && Number.isFinite(ev.kbps)) connEl.title = T.rate(Math.round(ev.kbps));
   }
@@ -1089,10 +1094,11 @@ async function pump() {
 }
 function activeEl() { return mode === 'webrtc' ? vid : cv; }
 const clamp01 = v => Math.min(1, Math.max(0, v));
-function pos(clientX, clientY) {
-  const r = activeEl().getBoundingClientRect();
-  if (!r.width || !r.height) return { x: 0.5, y: 0.5 };
-  return { x: clamp01((clientX - r.left) / r.width), y: clamp01((clientY - r.top) / r.height) };
+function pos(clientX, clientY) {   // 螢幕座標 → 畫面座標 0..1 (含放大、平移，扣掉黑邊)
+  const r = wrap.getBoundingClientRect(), f = fitSize(), w = f.w * zoom.s, h = f.h * zoom.s;
+  if (!w || !h) return { x: 0.5, y: 0.5 };
+  return { x: clamp01((clientX - r.left - r.width / 2 - zoom.x) / w + 0.5),
+           y: clamp01((clientY - r.top - r.height / 2 - zoom.y) / h + 0.5) };
 }
 
 // ---------- 觸控板模式 (預設)：像筆電觸控板一樣用相對移動控制游標
@@ -1110,17 +1116,59 @@ const vibrate = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catc
 
 function startTwoFinger(e) {
   clearTimeout(longTimer);
-  twoFinger = { y: (e.touches[0].clientY + e.touches[1].clientY) / 2, time: Date.now(), moved: false };
+  const [a, b] = e.touches;
+  const x = (a.clientX + b.clientX) / 2, y = (a.clientY + b.clientY) / 2;
+  twoFinger = { x, y, sx: x, sy: y, d0: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+                s0: zoom.s, time: Date.now(), kind: '' };
 }
+// 先判斷是張合 (縮放) 還是同方向滑 (捲動 / 平移)，判斷後到放開前不再改變
 function moveTwoFinger(e) {
-  const y = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-  const dy = y - twoFinger.y;
-  if (Math.abs(dy) > 4) { send({ t: 'scroll', dy: Math.round(dy * 4) }); twoFinger.y = y; twoFinger.moved = true; }
+  const [a, b] = e.touches, g = twoFinger;
+  const x = (a.clientX + b.clientX) / 2, y = (a.clientY + b.clientY) / 2;
+  const d = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
+  if (!g.kind) {
+    const spread = Math.abs(d - g.d0), slide = Math.hypot(x - g.sx, y - g.sy);
+    if (spread > 14 && spread > slide) { g.kind = 'pinch'; g.d0 = d; g.x = x; g.y = y; zoom.center = zoom.want = false; }
+    else if (slide > 8 && slide >= spread) g.kind = !control || (zoom.s > 1 && !zoomFollows()) ? 'pan' : 'scroll';
+    else return;
+  }
+  if (g.kind === 'scroll') {
+    const dy = y - g.y;
+    if (Math.abs(dy) > 4) { send({ t: 'scroll', dy: Math.round(dy * 4) }); g.y = y; }
+    return;
+  }
+  if (g.kind === 'pinch') zoomTo(g.s0 * d / g.d0, g.x, g.y, x, y);
+  else zoomPan(x - g.x, y - g.y);
+  g.x = x; g.y = y;
 }
 function endTwoFinger(e) {
   if (e.touches.length) return;  // 還有手指在螢幕上，等全部放開
-  if (!twoFinger.moved && Date.now() - twoFinger.time < 300) send({ t: 'rclick' });
-  twoFinger = null;
+  const g = twoFinger; twoFinger = null;
+  if (!g.kind && control && Date.now() - g.time < 300) send({ t: 'rclick' });
+  if (g.kind === 'pinch') { if (zoom.s < 1.05) zoomCenter(1); askCursor(); }
+}
+
+// ----- 觀看模式：單指拖 = 平移，點兩下 = 放大 / 還原
+let look = null, lookTap = null;
+function lookStart(e) {
+  const t = e.touches[0];
+  look = { x: t.clientX, y: t.clientY, sx: t.clientX, sy: t.clientY, moved: false, time: Date.now() };
+}
+function lookMove(e) {
+  if (!look) return;
+  const t = e.touches[0];
+  if (!look.moved && Math.hypot(t.clientX - look.sx, t.clientY - look.sy) > 8) look.moved = true;
+  if (look.moved && zoom.s > 1) zoomPan(t.clientX - look.x, t.clientY - look.y);
+  look.x = t.clientX; look.y = t.clientY;
+}
+function lookEnd() {
+  const g = look; look = null;
+  if (!g || g.moved || Date.now() - g.time > 300) { lookTap = null; return; }
+  const now = Date.now();
+  if (lookTap && now - lookTap.time < 320 && Math.hypot(g.sx - lookTap.x, g.sy - lookTap.y) < 50) {
+    lookTap = null;
+    if (zoom.s > 1) zoomCenter(1); else zoomTo(2.5, g.sx, g.sy);
+  } else lookTap = { x: g.sx, y: g.sy, time: now };
 }
 
 // ----- 觸控板
@@ -1146,8 +1194,9 @@ function padMove(e) {
   if (pad.moved) {
     const dx = t.clientX - pad.x, dy = t.clientY - pad.y;
     const speed = Math.hypot(dx, dy) / Math.max(1, now - pad.lt);  // px/ms
-    const gain = sens * 1.6 * (1 + Math.min(speed, 4) * 0.9);     // 滑越快移越遠 (指標加速)
+    const gain = sens * 1.6 * (1 + Math.min(speed, 4) * 0.9) / zoom.s;  // 滑越快移越遠；放大時移動更精細
     send({ t: 'rel', dx: dx * gain, dy: dy * gain });
+    askCursor(true);
   }
   pad.x = t.clientX; pad.y = t.clientY; pad.lt = now;
 }
@@ -1197,34 +1246,32 @@ function cancelTouches() {
   clearTimeout(longTimer); longTimer = null;
   if (pad && pad.dragging) send({ t: 'up', b: 0 });
   if (dragging) send({ t: 'up', b: 0 });
-  pad = null; t0 = null; twoFinger = null; dragging = false; moved = false;
+  pad = null; t0 = null; twoFinger = null; look = null; lookTap = null; dragging = false; moved = false;
 }
 
 wrap.addEventListener('touchstart', e => {
-  if (!control) return;
   e.preventDefault();
-  if (e.touches.length === 1) touchMode === 'pad' ? padStart(e) : directStart(e);
+  if (e.touches.length === 1) { if (!control) lookStart(e); else touchMode === 'pad' ? padStart(e) : directStart(e); }
   else if (e.touches.length === 2) {
     if (pad && pad.dragging) send({ t: 'up', b: 0 });
     if (dragging) { send({ t: 'up', b: 0 }); dragging = false; }
-    pad = null; t0 = null;
+    pad = null; t0 = null; look = null; lookTap = null;
     startTwoFinger(e);
   }
 }, { passive: false });
 wrap.addEventListener('touchmove', e => {
-  if (!control) return;
   e.preventDefault();
   if (e.touches.length === 2 && twoFinger) moveTwoFinger(e);
-  else if (e.touches.length === 1 && !twoFinger) touchMode === 'pad' ? padMove(e) : directMove(e);
+  else if (e.touches.length === 1 && !twoFinger) {
+    if (!control) lookMove(e); else touchMode === 'pad' ? padMove(e) : directMove(e);
+  }
 }, { passive: false });
 wrap.addEventListener('touchend', e => {
-  if (!control) return;
   e.preventDefault();
   if (twoFinger) { endTwoFinger(e); return; }
-  touchMode === 'pad' ? padEnd(e) : directEnd(e);
+  if (!control) lookEnd(); else touchMode === 'pad' ? padEnd(e) : directEnd(e);
 }, { passive: false });
 wrap.addEventListener('touchcancel', e => {
-  if (!control) return;
   e.preventDefault();
   cancelTouches();
 }, { passive: false });
@@ -1232,23 +1279,34 @@ wrap.addEventListener('touchcancel', e => {
 // 電腦瀏覽器用滑鼠也能控制 (左/中/右鍵)
 const mouseDown = new Set();
 const btnOf = e => (e.button === 1 ? 1 : e.button === 2 ? 2 : 0);
+let grab = null;   // 滑鼠平移中的上一個位置
 wrap.addEventListener('mousedown', e => {
+  if (e.button === 0 && zoom.s > 1 && (e.ctrlKey || !control)) { e.preventDefault(); grab = { x: e.clientX, y: e.clientY }; return; }
   if (!control) return;
   const b = btnOf(e); mouseDown.add(b);
   if (b === 1) e.preventDefault();
   send({ t: 'down', b, ...pos(e.clientX, e.clientY) });
 });
+window.addEventListener('mousemove', e => {
+  if (!grab) return;
+  if (!(e.buttons & 1)) { grab = null; return; }
+  zoomPan(e.clientX - grab.x, e.clientY - grab.y); grab = { x: e.clientX, y: e.clientY };
+});
 window.addEventListener('mouseup', e => {
+  if (grab && e.button === 0) { grab = null; return; }
   const b = btnOf(e);
   if (!mouseDown.has(b)) return;
   mouseDown.delete(b);
   if (control) send({ t: 'up', b, ...pos(e.clientX, e.clientY) });
 });
-wrap.addEventListener('mousemove', e => { if (control) send({ t: 'move', ...pos(e.clientX, e.clientY) }); });
+wrap.addEventListener('mousemove', e => { if (control && !grab) send({ t: 'move', ...pos(e.clientX, e.clientY) }); });
 wrap.addEventListener('wheel', e => {
-  if (!control) return;
   e.preventDefault();
   const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+  if (e.ctrlKey || !control) {   // Ctrl+滾輪 (觸控板捏合也是這個事件)
+    const s = zoom.s * Math.exp(Math.min(0.25, Math.max(-0.25, -e.deltaY * k * 0.01)));
+    zoomTo(s < 1.02 ? 1 : s, e.clientX, e.clientY); return;
+  }
   const dy = -Math.round(e.deltaY * k), dx = Math.round(e.deltaX * k);
   if (dy || dx) send(dx ? { t: 'scroll', dy, dx } : { t: 'scroll', dy });
 }, { passive: false });
@@ -1311,6 +1369,7 @@ function setMode(m) {
   modeBtn.setAttribute('aria-label', T.modeAria(m));
   modeBtn.classList.toggle('on', control);
   sensBtn.style.display = m === 'pad' ? '' : 'none';
+  if (m === 'pad') askCursor();
 }
 modeBtn.onclick = () => {
   const next = { pad: 'direct', direct: 'view', view: 'pad' }[uiMode];
@@ -1345,6 +1404,72 @@ if (IN_APP && typeof window.Android.openShare === 'function') {
   $('sharePhoneBtn').hidden = false; $('sharePhoneBtn').onclick = openShare;
   $('mShare').hidden = false; $('mShare').onclick = () => { $('menuDlg').close(); openShare(); };
 }
+
+// ================================================================ 畫面放大 (v2.5)
+// 只在觀看端放大 (CSS transform)，不影響電腦與其他觀看者。原點在畫面中央，zoom.x/y 是平移 (CSS px)。
+//   雙指張合 = 縮放並平移     觀看模式單指拖 = 平移、點兩下 = 放大 / 還原
+//   觸控板模式放大後，畫面自動跟著游標 (主機 2.5 起回報游標位置)；直接點模式放大後，雙指滑動 = 平移
+//   滑鼠：Ctrl+滾輪 = 縮放，Ctrl+拖曳 = 平移 (觀看模式不用按 Ctrl)
+const ZOOM_MAX = 6, ZOOM_STEPS = [1, 1.5, 2, 3];
+const zoom = { s: 1, x: 0, y: 0, cur: false, want: false, center: false, timer: null };
+// 畫面實際佔的範圍 (未放大)：影像等比填滿 wrap，扣掉黑邊
+function fitSize() {
+  const el = activeEl(), W = wrap.clientWidth, H = wrap.clientHeight;
+  const nw = el.videoWidth || el.width || W, nh = el.videoHeight || el.height || H;
+  const k = nw && nh ? Math.min(W / nw, H / nh) : 1;
+  return { W, H, w: nw * k, h: nh * k };
+}
+function zoomApply() {
+  const f = fitSize();
+  const mx = Math.max(0, (f.w * zoom.s - f.W) / 2), my = Math.max(0, (f.h * zoom.s - f.H) / 2);
+  zoom.x = Math.min(mx, Math.max(-mx, zoom.x));   // 不能拖到畫面外
+  zoom.y = Math.min(my, Math.max(-my, zoom.y));
+  const css = zoom.s > 1 ? `translate(${zoom.x.toFixed(1)}px,${zoom.y.toFixed(1)}px) scale(${zoom.s.toFixed(4)})` : '';
+  wrap.querySelectorAll('video,canvas').forEach(el => { el.style.transform = css; });
+  const b = $('zoomBtn'), on = zoom.s > 1;
+  b.textContent = on ? `🔍 ${Math.round(zoom.s * 100)}%` : T.zoom;
+  b.setAttribute('aria-pressed', String(on));
+}
+// 縮放到 s，並讓螢幕上 (cx,cy) 底下的畫面移到 (tx,ty) (預設留在原地)
+function zoomTo(s, cx, cy, tx = cx, ty = cy) {
+  s = Math.min(ZOOM_MAX, Math.max(1, s));
+  const r = wrap.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2, k = s / zoom.s;
+  zoom.x = tx - ox - (cx - ox - zoom.x) * k;
+  zoom.y = ty - oy - (cy - oy - zoom.y) * k;
+  zoom.s = s;
+  if (s === 1) zoom.x = zoom.y = 0;
+  zoomApply();
+}
+function zoomPan(dx, dy) { zoom.x += dx; zoom.y += dy; zoomApply(); }
+function zoomCenter(s) {
+  const r = wrap.getBoundingClientRect();
+  zoomTo(s, r.left + r.width / 2, r.top + r.height / 2);
+}
+const zoomFollows = () => control && uiMode === 'pad' && zoom.cur && mode !== 'fallback';
+// 問主機游標在哪 (舊主機不會回 → 不跟隨，改用雙指平移)
+// follow=false 只是試探主機會不會回，不移動畫面 (雙指縮放後要停在使用者看的地方)
+function askCursor(follow) {
+  if (follow) zoom.want = true;
+  if (zoom.timer || zoom.s <= 1 || !control || uiMode !== 'pad' || mode === 'fallback') return;
+  zoom.timer = setTimeout(() => { zoom.timer = null; if (zoom.s > 1 && control) sendNow([{ t: 'cursor' }]); }, 16);
+}
+function onCursor(x, y) {
+  zoom.cur = true;
+  if (!zoom.want || zoom.s <= 1 || !zoomFollows() || twoFinger) return;
+  zoom.want = false;
+  const f = fitSize(), cx = (clamp01(x) - 0.5) * f.w * zoom.s, cy = (clamp01(y) - 0.5) * f.h * zoom.s;
+  if (zoom.center) { zoom.center = false; zoom.x = -cx; zoom.y = -cy; zoomApply(); return; }
+  const lx = f.W * 0.3, ly = f.H * 0.25, px = cx + zoom.x, py = cy + zoom.y;   // 游標保持在中間這個範圍內
+  const dx = px > lx ? lx - px : px < -lx ? -lx - px : 0, dy = py > ly ? ly - py : py < -ly ? -ly - py : 0;
+  if (dx || dy) zoomPan(dx, dy);
+}
+$('zoomBtn').onclick = () => {   // 100 → 150 → 200 → 300 → 100%
+  const next = ZOOM_STEPS.find(v => v > zoom.s + 0.01) || 1;
+  zoom.center = next > 1 && zoom.s === 1;
+  zoomCenter(next); askCursor(true);
+};
+new ResizeObserver(zoomApply).observe(wrap);   // 旋轉、鍵盤彈出
+vid.addEventListener('resize', zoomApply);     // 影像解析度改變
 
 // 套用 /api/config：控制權、螢幕、畫質
 // ================================================================ 聲音 (v2.4)

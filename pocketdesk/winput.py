@@ -347,6 +347,19 @@ class Controller:
         except Exception:
             log.debug("release_all 失敗", exc_info=True)
 
+    def cursor(self) -> tuple[float, float] | None:
+        """游標在目前分享螢幕上的位置 (0..1)；不在這個螢幕上或讀不到時為 None。"""
+        try:
+            left, top, w, h = self._monitor()
+            pt = wintypes.POINT()
+            if not user32.GetCursorPos(ctypes.byref(pt)):
+                return None
+            x, y = (pt.x - left) / w, (pt.y - top) / h
+            return (x, y) if 0 <= x <= 1 and 0 <= y <= 1 else None
+        except Exception:
+            log.debug("讀取游標位置失敗", exc_info=True)
+            return None
+
     # ------------------------------------------------------------ 座標
 
     def _monitor(self) -> tuple[int, int, int, int]:

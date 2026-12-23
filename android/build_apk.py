@@ -2,13 +2,14 @@
 不用 Android Studio / Gradle，直接用 Android SDK 工具編譯 APK。
 
 需求: JDK (javac/keytool) + Android SDK 的 build-tools 與 platforms
-用法: python build_apk.py [--version-code 8] [--version-name 2.4.1]
+用法: python build_apk.py [--version-code 9] [--version-name 2.5.0]
       → 產生 <repo>/dist/PocketDesk-<版本>.apk
 簽章金鑰: 環境變數 PD_KEYSTORE (預設 %LOCALAPPDATA%/PocketDesk-signing/release.keystore，
           不放在專案資料夾：專案在共用磁碟上，任何能讀的人都能拿它簽出「更新版」)
-keystore 密碼: 環境變數 PD_KS_PASS (必填，沒有預設值)
+keystore 密碼: 環境變數 PD_KS_PASS；沒設定時在終端機詢問 (輸入時不顯示，沒有預設值)
 """
 import argparse
+import getpass
 import glob
 import os
 import shutil
@@ -30,7 +31,7 @@ DEFAULT_KEYSTORE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expand
 LEGACY_PASSWORDS = {"screenshare"}   # 舊版寫在原始碼裡的密碼，等於公開
 KS_PASS = ""
 MIN_SDK, TARGET_SDK = "26", "35"
-VERSION_CODE, VERSION_NAME = "8", "2.4.1"
+VERSION_CODE, VERSION_NAME = "9", "2.5.0"
 
 
 def find_sdk():
@@ -46,10 +47,25 @@ def latest(path):
     return os.path.join(path, items[-1])
 
 
+def ask_password(keystore):
+    """在終端機詢問密碼 (不顯示、不儲存)，先用 keytool 驗證，免得編譯完才發現打錯。"""
+    for left in (2, 1, 0):
+        pw = getpass.getpass("keystore 密碼 (輸入時畫面不會顯示任何字，打完按 Enter): ")
+        if pw and subprocess.run(["keytool", "-list", "-keystore", keystore, "-storepass:env", "PD_KS_PASS_RUN"],
+                                 env=dict(os.environ, PD_KS_PASS_RUN=pw), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            return pw
+        print(f"密碼不對，還可以再試 {left} 次" if left else "密碼不對")
+    sys.exit("沒有編譯：keystore 密碼錯誤")
+
+
 def resolve_signing():
     """決定 keystore 路徑與密碼；不安全的設定直接拒絕建置 (保留同一把金鑰，更新才能覆蓋安裝)。"""
     global KS_PASS
     KS_PASS = os.environ.get("PD_KS_PASS") or ""
+    ks = os.path.abspath(os.environ.get("PD_KEYSTORE") or DEFAULT_KEYSTORE)
+    if not KS_PASS and sys.stdin.isatty() and sys.stdout.isatty() and os.path.exists(ks):
+        KS_PASS = ask_password(ks)
     if not KS_PASS:
         sys.exit("請先設定環境變數 PD_KS_PASS (keystore 密碼)，見 docs/BUILDING.md §6")
     if KS_PASS in LEGACY_PASSWORDS:

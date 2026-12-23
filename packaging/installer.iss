@@ -1,9 +1,9 @@
 ﻿; PocketDesk 隨身桌面 — Inno Setup 6 安裝程式 (每位使用者安裝，不需系統管理員)
-; 由 packaging/build_exe.py 呼叫：ISCC /DAppVersion=2.4.1 /DSourceDir=..\dist\PocketDesk /DOutputDir=..\dist installer.iss
+; 由 packaging/build_exe.py 呼叫：ISCC /DAppVersion=2.5.0 /DSourceDir=..\dist\PocketDesk /DOutputDir=..\dist installer.iss
 ; 本檔需以 UTF-8 (含 BOM) 儲存，中文才不會亂碼
 
 #ifndef AppVersion
-  #define AppVersion "2.4.1"
+  #define AppVersion "2.5.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\PocketDesk"

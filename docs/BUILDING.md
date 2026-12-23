@@ -177,7 +177,7 @@ Android 用簽章判斷「是不是同一個 App」。**之後所有更新都必
 
 1. `python -m pytest -q` 全綠。
 2. `python packaging\build_exe.py`，執行 `dist\PocketDesk\PocketDesk.exe --version` 確認版本。
-3. 設定 `PD_KS_PASS` 後 `python android\build_apk.py`，在實機上覆蓋安裝舊版測試。
+3. 執行 `python android\build_apk.py`（沒設定 `PD_KS_PASS` 時會在終端機詢問密碼），在實機上覆蓋安裝舊版測試。
 4. 實際測一次：區網連線、外網通道連線、剪貼簿、傳檔案、電腦看手機。
 5. 發布 `PocketDesk-x.y.z-win64.zip`、`PocketDesk-x.y.z-setup.exe`、`PocketDesk-x.y.z.apk`，附上 SHA-256：
 

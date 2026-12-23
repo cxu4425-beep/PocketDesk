@@ -21,8 +21,8 @@
   #title { font-weight: 600; }
   #meta { color: var(--muted); font-size: 12px; }
   #ctrlWarn { color: var(--warn); font-size: 12px; margin-left: auto; }
-  main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 10px; }
-  #screen { max-width: 100%; max-height: 100%; background: #000; border-radius: 14px; box-shadow: 0 6px 30px rgba(0,0,0,.6);
+  main { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; }
+  #screen { flex: none; background: #000; border-radius: 14px; box-shadow: 0 6px 30px rgba(0,0,0,.6);
             cursor: crosshair; display: none; outline: none; }
   #screen:focus-visible { outline: 2px solid var(--accent); }
   #wait { text-align: center; color: var(--muted); line-height: 1.9; max-width: 480px; padding: 0 16px; }
@@ -36,6 +36,11 @@
   button:hover { background: var(--btn-hi); }
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:disabled { opacity: .45; cursor: default; }
+  #screen.zoomed { border-radius: 0; }
+  #screen.grab { cursor: grabbing; }
+  .zoom { display: inline-flex; gap: 2px; }
+  .zoom button { padding: 8px 12px; }
+  #zoomVal { min-width: 4.6em; }
   #help { color: var(--muted); font-size: 12px; text-align: center; padding: 0 10px 8px; background: var(--panel); }
   #kbd { position: fixed; left: -1000px; top: 0; width: 10px; opacity: 0; }
 </style>
@@ -57,6 +62,11 @@
   <button type="button" data-g="recents">▢ 最近使用</button>
   <button type="button" data-g="notifications">⇩ 通知欄</button>
   <button type="button" id="pasteBtn">📋 貼上文字</button>
+  <span class="zoom" role="group" aria-label="放大畫面">
+    <button type="button" id="zoomOut" aria-label="縮小">－</button>
+    <button type="button" id="zoomVal" title="還原成 100%" aria-label="目前倍率，點一下還原成 100%">🔍 100%</button>
+    <button type="button" id="zoomIn" aria-label="放大">＋</button>
+  </span>
   <button type="button" id="fsBtn">⛶ 全螢幕</button>
   <button type="button" id="sndBtn" hidden aria-pressed="false">🔇 聲音</button>
   <label id="volBox" hidden style="display:none;align-items:center;gap:6px;color:var(--muted,#aaa);font-size:13px">音量
@@ -64,7 +74,7 @@
     <span id="volVal" style="min-width:3.2em">100%</span></label>
 </footer>
 <input id="kbd" autocomplete="off" aria-label="輸入到手機的文字">
-<div id="help">左鍵點擊 = 觸碰 · 按住拖曳 = 滑動 · 按住不動 = 長按 · 滾輪 = 上下捲動 · 右鍵 = 返回 · 中鍵 = 主畫面 · 直接打字 = 輸入到手機的輸入框</div>
+<div id="help">左鍵點擊 = 觸碰 · 按住拖曳 = 滑動 · 按住不動 = 長按 · 滾輪 = 上下捲動 · 右鍵 = 返回 · 中鍵 = 主畫面 · 直接打字 = 輸入到手機的輸入框 · Ctrl+滾輪 = 放大 / 縮小 · 放大後 Ctrl+拖曳 = 移動畫面</div>
 
 <script>
 'use strict';
@@ -218,12 +228,12 @@ function onFrame(buf) {
       output: frame => {
         if (decoder === dec && !primed) { primed = true; primedAt = performance.now(); }
         if (cv.width !== frame.displayWidth || cv.height !== frame.displayHeight) {
-          cv.width = frame.displayWidth; cv.height = frame.displayHeight;
+          cv.width = frame.displayWidth; cv.height = frame.displayHeight; zoomApply();
         }
         ctx.drawImage(frame, 0, 0);
         frame.close();
         frames++; decErrors = 0;
-        if (cv.style.display !== 'block') { cv.style.display = 'block'; $('wait').style.display = 'none'; kbd.focus(); }
+        if (cv.style.display !== 'block') { cv.style.display = 'block'; $('wait').style.display = 'none'; zoomApply(); kbd.focus(); }
       },
       error: e => { console.warn('解碼錯誤', e); decodeFailed(); },
     });
@@ -401,6 +411,66 @@ if (!KEY) {
   waitDefault();
   connect();
 }
+
+// ================================================================ 畫面放大 (v2.5)：只在這個頁面放大，不影響手機
+const ZOOM_MAX = 6, area = document.querySelector('main');
+const zoom = { s: 1, x: 0, y: 0 };
+function zoomApply() {
+  const W = area.clientWidth, H = area.clientHeight, pad = zoom.s > 1 ? 0 : 20;
+  if (!cv.width || !cv.height || !W || !H) return;
+  const k = Math.min((W - 20) / cv.width, (H - 20) / cv.height);   // 等比填滿 (留 10px 邊)
+  const w = cv.width * k, h = cv.height * k;
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const mx = Math.max(0, (w * zoom.s + pad - W) / 2), my = Math.max(0, (h * zoom.s + pad - H) / 2);
+  zoom.x = Math.min(mx, Math.max(-mx, zoom.x));
+  zoom.y = Math.min(my, Math.max(-my, zoom.y));
+  cv.style.transform = zoom.s > 1 ? `translate(${zoom.x.toFixed(1)}px,${zoom.y.toFixed(1)}px) scale(${zoom.s.toFixed(4)})` : '';
+  cv.classList.toggle('zoomed', zoom.s > 1);
+  $('zoomVal').textContent = `🔍 ${Math.round(zoom.s * 100)}%`;
+  $('zoomOut').disabled = zoom.s <= 1; $('zoomIn').disabled = zoom.s >= ZOOM_MAX;
+}
+// 縮放到 s，(cx,cy) 底下的畫面留在原地；沒給就以中央為準
+function zoomTo(s, cx, cy) {
+  s = Math.min(ZOOM_MAX, Math.max(1, s));
+  if (s < 1.02) s = 1;
+  const r = area.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2, k = s / zoom.s;
+  const px = (cx === undefined ? ox : cx) - ox, py = (cy === undefined ? oy : cy) - oy;
+  zoom.x = px - (px - zoom.x) * k; zoom.y = py - (py - zoom.y) * k; zoom.s = s;
+  if (s === 1) zoom.x = zoom.y = 0;
+  zoomApply();
+}
+const zoomStep = dir => zoomTo(Math.round((zoom.s + dir * 0.5) * 2) / 2);
+$('zoomIn').onclick = () => { zoomStep(1); kbd.focus(); };
+$('zoomOut').onclick = () => { zoomStep(-1); kbd.focus(); };
+$('zoomVal').onclick = () => { zoomTo(1); kbd.focus(); };
+new ResizeObserver(zoomApply).observe(area);
+let grab = null;   // Ctrl+拖曳平移中的上一個位置
+area.addEventListener('mousedown', e => {
+  if (e.button !== 0 || !e.ctrlKey || zoom.s <= 1) return;
+  e.preventDefault(); e.stopPropagation();   // 不要送給手機
+  grab = { x: e.clientX, y: e.clientY }; cv.classList.add('grab');
+}, { capture: true });
+const endGrab = () => { grab = null; cv.classList.remove('grab'); };
+window.addEventListener('mousemove', e => {
+  if (!grab) return;
+  if (!(e.buttons & 1)) { endGrab(); return; }
+  zoom.x += e.clientX - grab.x; zoom.y += e.clientY - grab.y; grab = { x: e.clientX, y: e.clientY };
+  zoomApply();
+});
+window.addEventListener('mouseup', e => { if (e.button === 0) endGrab(); });
+window.addEventListener('blur', endGrab);
+area.addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;                    // Ctrl+滾輪 (筆電觸控板捏合也是這個事件)
+  e.preventDefault(); e.stopPropagation();
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+  zoomTo(zoom.s * Math.exp(Math.min(0.25, Math.max(-0.25, -e.deltaY * k * 0.01))), e.clientX, e.clientY);
+}, { capture: true, passive: false });
+window.addEventListener('keydown', e => {    // Ctrl + 加 / 減 / 0：放大手機畫面，不是整個網頁
+  if (!e.ctrlKey || e.altKey || cv.style.display !== 'block') return;
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomStep(1); }
+  else if (e.key === '-') { e.preventDefault(); zoomStep(-1); }
+  else if (e.key === '0') { e.preventDefault(); zoomTo(1); }
+});
 
 // ================================================================ 控制
 function send(o) { if (ws && ws.readyState === 1 && phone.online) ws.send(JSON.stringify(o)); }

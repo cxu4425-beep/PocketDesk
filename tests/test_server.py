@@ -355,6 +355,16 @@ async def test_offer_datachannel(make_client, env):
     await pc.emit("datachannel", ch)
     await ch.emit("message", json.dumps([{"t": "ping", "ts": 123}]))
     assert json.loads(ch.sent[-1]) == {"t": "pong", "ts": 123}
+    await ch.emit("message", json.dumps([{"t": "cursor"}]))          # v2.5：放大時跟著游標
+    assert json.loads(ch.sent[-1]) == {"t": "cursor", "x": 0.25, "y": 0.75}
+    n = len(ch.sent)
+    env.controller.cursor_pos = None                                 # 游標在別的螢幕：不回
+    await ch.emit("message", json.dumps([{"t": "cursor"}]))
+    env.controller.cursor_pos = (0.25, 0.75)
+    env.store.update(allow_control=False)                             # 只能看：不回
+    await ch.emit("message", json.dumps([{"t": "cursor"}]))
+    env.store.update(allow_control=True)
+    assert len(ch.sent) == n
     await ch.emit("message", json.dumps({"t": "info", "mode": "區網 P2P 直連"}))
     assert sess.route == "區網 P2P 直連"
     await ch.emit("message", json.dumps([{"t": "click"}]))
