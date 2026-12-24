@@ -250,8 +250,9 @@ DataChannel 與 `POST /api/input` 共用，格式為 JSON **陣列**，每個元
 | `scroll` | `dy`（正 = 往上），可選 `dx` | 120 = 一格 |
 | `text` | `text`（≤ 500 字） | Unicode 輸入 |
 | `keys` | `keys`：名稱陣列（≤ 5） | 組合鍵，例 `["Ctrl","c"]` |
-| `ping` | `ts` | 主機原樣回 `{"t":"pong","ts":...}` |
+| `ping` | `ts` | 主機原樣回 `{"t":"pong","ts":...}`；目前不能遙控時多一個 `blk`（2.5.1）：`"secure"` = UAC / 鎖定畫面（畫面也會停住），`"elevated"` = 最前面的視窗是系統管理員權限 |
 | `cursor`（2.5） | — | 主機回 `{"t":"cursor","x","y"}`（0..1，相對目前螢幕）；游標不在該螢幕、`allow_control=false` 或舊主機都不回。`/api/input` 沒有回應內容，不適用 |
+| `refresh`（2.5.1） | — | 收到資料但解不出新畫面：主機下一格送完整畫面（每條連線最短間隔 0.5 秒）。舊主機忽略 |
 | `info` | `mode`,`device`，可選 `why` | 用戶端回報連線方式 / 裝置名稱；`why`（2.2）= WebRTC 失敗原因 |
 
 按鍵名稱：`Enter`、`Backspace`、`Tab`、`Escape`、`Delete`、`ArrowUp`/`ArrowDown`/`ArrowLeft`/`ArrowRight`、`Home`、`End`、

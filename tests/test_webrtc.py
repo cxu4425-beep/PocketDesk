@@ -184,9 +184,10 @@ def test_libx264_encoder_keyframes_and_reopen(media_state):
     pdh264._enc_name = "libx264"
     webrtc._track_fps = 30
     enc = webrtc.FastH264Encoder()
+    enc._skip = lambda now: False                          # 測試連續編碼，不是真的塞車
     payloads, ts = enc.encode(_frame(i=0))
     assert payloads and ts == 0
-    assert enc.codec.framerate == 30 and enc.codec.gop_size == 60 and enc.codec.max_b_frames == 0
+    assert enc.codec.framerate == 30 and enc.codec.gop_size == 300 and enc.codec.max_b_frames == 0
     first = enc.codec
     enc.encode(_frame(i=1))
     assert enc.codec is first
@@ -219,7 +220,7 @@ class FakeCodec:
 def test_nvenc_bitrate_change_without_reopen(media_state, monkeypatch):
     opened = []
 
-    def fake_open(name, w, h, br, fps):
+    def fake_open(name, w, h, br, fps, gop=None):
         c = FakeCodec(name, w, h, br, fps)
         opened.append(c)
         return c
@@ -228,6 +229,7 @@ def test_nvenc_bitrate_change_without_reopen(media_state, monkeypatch):
     pdh264._enc_name = "h264_nvenc"
     webrtc._track_fps = 60
     enc = webrtc.FastH264Encoder()
+    enc.target_bitrate = 6_000_000
     enc.encode(_frame(i=0))
     enc._rate_at -= 100
     enc.target_bitrate = 9_000_000
@@ -235,15 +237,19 @@ def test_nvenc_bitrate_change_without_reopen(media_state, monkeypatch):
     assert len(opened) == 1 and opened[0].bit_rate == 9_000_000     # 動態改位元率，不重開
     assert opened[0].frames[0] == av.video.frame.PictureType.I      # 新 context 第一格是關鍵格
     assert opened[0].frames[1] == av.video.frame.PictureType.NONE
+    enc._rate_at -= 100
+    enc.target_bitrate = 1_000_000                                  # 降很多：重開，VBV 才會跟著變小
+    enc.encode(_frame(i=2))
+    assert len(opened) == 2 and opened[1].bit_rate == 1_000_000
 
 
 def test_runtime_hw_failure_falls_back(media_state, monkeypatch):
     real_open = webrtc._open_codec
 
-    def flaky_open(name, *a):
+    def flaky_open(name, *a, **kw):
         if name == "h264_nvenc":
             raise av.FFmpegError(1, "NVENC session limit")
-        return real_open(name, *a)
+        return real_open(name, *a, **kw)
     monkeypatch.setattr(webrtc, "_open_codec", flaky_open)
     pdh264._enc_name = "h264_nvenc"
     webrtc._track_fps = 30
@@ -257,7 +263,7 @@ def test_runtime_hw_failure_falls_back(media_state, monkeypatch):
 
 def test_libx264_failure_raises(media_state, monkeypatch):
     monkeypatch.setattr(webrtc, "_open_codec",
-                        lambda *a: (_ for _ in ()).throw(av.FFmpegError(1, "boom")))
+                        lambda *a, **kw: (_ for _ in ()).throw(av.FFmpegError(1, "boom")))
     pdh264._enc_name = "libx264"
     webrtc._track_fps = 30
     with pytest.raises(av.FFmpegError):
@@ -294,7 +300,7 @@ def test_bitrate_hysteresis():
 def test_nvenc_small_remb_changes_keep_codec(media_state, monkeypatch):
     opened = []
 
-    def fake_open(name, w, h, br, fps):
+    def fake_open(name, w, h, br, fps, gop=None):
         c = FakeCodec(name, w, h, br, fps)
         opened.append(c)
         return c

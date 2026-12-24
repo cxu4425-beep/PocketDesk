@@ -119,6 +119,10 @@
            max-width: calc(100vw - 40px); box-shadow: 0 6px 24px rgba(0,0,0,.5); opacity: 0; transition: opacity .2s;
            pointer-events: none; text-align: center; }
   #toast.show { opacity: 1; }
+  #blk { position: fixed; left: 50%; transform: translateX(-50%); top: calc(56px + env(safe-area-inset-top, 0px)); z-index: 39;
+         width: max-content; max-width: min(92vw, 460px); padding: 10px 14px; border-radius: 12px; background: rgba(120, 53, 15, .94);
+         color: #fff; font-size: 14px; line-height: 1.5; pointer-events: none; }
+  #blk[hidden] { display: none; }
 
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes blink { 50% { opacity: .3; } }
@@ -256,6 +260,7 @@
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="blk" role="status" aria-live="polite" hidden></div>
 <input id="kbd" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="鍵盤輸入">
 
 <script>
@@ -270,6 +275,10 @@ const T = {
   tryStream: '直連不通，改用 H.264 串流…', stTunnel: '通道串流 (H.264)', stLan: '區網串流 (H.264)',
   rate: k => `目標位元率 ${k} kbps`,
   unstable: '訊號不穩…',
+  blocked: {
+    secure: '電腦正在顯示 Windows 的安全畫面（系統管理員確認或鎖定畫面），這時畫面會停住、也無法遙控。請到電腦前處理；確認視窗沒人按的話，約 2 分鐘後會自動取消。',
+    elevated: '電腦最前面的視窗是以系統管理員身分執行，在它上面點擊、打字可能沒有反應。可以先切換到其他視窗。',
+  },
   lost: '連線中斷，重試中…',
   retryIn: (s, i, n) => `連線中斷，${s} 秒後重試（${i}/${n}）`,
   modes: { pad: '🖱 觸控板', direct: '👆 直接點', view: '👁 觀看' },
@@ -532,6 +541,86 @@ async function statsLoop(my, p) {
     await sleep(1000);
   }
 }
+// ================================================================ 連線健康檢查 (v2.5.1)
+// 行動網路換基地台、訊號變弱時，瀏覽器自己要 5~10 秒才判定斷線；這裡看實際收到的資料，早點處理：
+//   有資料但解不出新畫面 → 要一張完整畫面；完全沒資料 → 重連；畫面正常但操作沒有回應 → 重連
+const QUIET_MS = 1200, DEAD_MS = 2500, NO_PONG_MS = 8000, STUCK_MS = 700, REFRESH_MS = 1500;
+let pongAt = 0;
+async function healthLoop(my, p) {
+  let bytes = -1, frames = -1, tick = performance.now(), rxAt = tick, decAt = tick, askAt = 0;
+  pongAt = tick;
+  while (my === gen && mode === 'webrtc') {
+    await sleep(250);
+    if (my !== gen || mode !== 'webrtc') return;
+    let b = bytes, f = frames;
+    try {
+      (await p.getStats()).forEach(s => {
+        if (s.type === 'inbound-rtp' && s.kind === 'video') { b = s.bytesReceived; f = s.framesDecoded; }
+      });
+    } catch (e) { continue; }
+    if (my !== gen || mode !== 'webrtc') return;
+    const t = performance.now();
+    if (document.visibilityState !== 'visible' || t - tick > 1500) rxAt = decAt = pongAt = t;  // 在背景或剛被凍結過：重新計時
+    tick = t;
+    if (b !== bytes) { bytes = b; rxAt = t; }
+    if (f !== frames) { frames = f; decAt = t; }
+    const quiet = t - rxAt;
+    if (quiet > DEAD_MS) { lostQuiet(my, p, bytes); return; }
+    if (t - pongAt > NO_PONG_MS) { lost(my); return; }
+    if (quiet > QUIET_MS) { if (connInfo.label !== T.unstable) setConn('bad', T.unstable); }
+    else if (t - decAt > STUCK_MS && t - askAt > REFRESH_MS) { askAt = t; sendNow([{ t: 'refresh' }]); }
+  }
+}
+// 沒資料時先不要關掉舊連線：一邊重新連，一邊等它。短暫斷訊舊連線會自己恢復，比重連快；換了網路則由新連線接手
+let spare = null;
+function dropSpare() {
+  const s = spare; spare = null;
+  if (s) { try { s.pc.close(); } catch (e) {} }
+}
+function lostQuiet(my, p, bytes) {
+  if (my !== gen || stopped) return;
+  dropSpare();
+  releaseAll();                   // 按住的鍵先放開：這些留在舊通道裡，恢復後會送到
+  sendNow(queue.splice(0, queue.length).filter(e => e.t === 'up'));
+  const ar = p.getReceivers().find(r => r.track && r.track.kind === 'audio');
+  const s = spare = { pc: p, dc, stream: vid.srcObject, audio: ar && ar.track };
+  pc = null; dc = null;           // closePc() 不會關到它
+  lost(my);
+  (async () => {
+    while (spare === s && !stopped) {
+      await sleep(200);
+      if (spare !== s) return;
+      const st = s.pc.connectionState;
+      if (st === 'failed' || st === 'closed' || s.dc.readyState !== 'open') { dropSpare(); return; }
+      let b = bytes;
+      try {
+        (await s.pc.getStats()).forEach(x => { if (x.type === 'inbound-rtp' && x.kind === 'video') b = x.bytesReceived; });
+      } catch (e) {}
+      if (spare !== s) return;
+      if (b > bytes) {            // 舊連線恢復了：停掉重連，直接用它
+        spare = null;
+        const now = ++gen;
+        clearRetry(); closePc();
+        pc = s.pc; dc = s.dc; attempts = 0;
+        vid.srcObject = s.stream; vid.play().catch(() => {});
+        if (s.audio) audioTrack(s.audio);
+        useWebRTC(now, s.pc);
+        return;
+      }
+    }
+    if (spare === s) dropSpare();
+  })();
+}
+// 電腦端回報「現在為什麼不能操控」：secure = UAC / 鎖定畫面，elevated = 前景視窗是系統管理員權限
+let blocked = '';
+function setBlocked(kind) {
+  kind = kind === 'secure' || kind === 'elevated' ? kind : '';
+  if (kind === blocked) return;
+  blocked = kind;
+  $('blk').textContent = kind ? T.blocked[kind] : '';
+  $('blk').hidden = !kind;
+}
+
 // lastWhy：這次為何沒走 WebRTC 直連 (ice_timeout|failed|offer_error|unsupported)，回報給主機診斷
 let lastWhy = '';
 function sendInfo(label) {
@@ -550,10 +639,14 @@ async function loadConfig() {
 }
 
 // ================================================================ WebRTC (P2P)
-function waitIce(p, ms) {
+function waitIce(p, ms, turn) {
   return new Promise(res => {
     if (p.iceGatheringState === 'complete') return res();
     const t = setTimeout(res, ms);  // STUN 慢的話不要等太久
+    // 已經拿到外網位址就不用等其他網卡 (有 TURN 時要等到 relay)
+    p.addEventListener('icecandidate', e => {
+      if (e.candidate && e.candidate.type === (turn ? 'relay' : 'srflx')) setTimeout(() => { clearTimeout(t); res(); }, 300);
+    });
     p.addEventListener('icegatheringstatechange', () => {
       if (p.iceGatheringState === 'complete') { clearTimeout(t); res(); }
     });
@@ -570,7 +663,9 @@ function onDcMessage(e) {
   let m; try { m = JSON.parse(e.data); } catch (err) { return; }
   for (const ev of Array.isArray(m) ? m : [m]) {
     if (!ev || typeof ev !== 'object') continue;
-    if ((ev.t === 'pong' || ev.t === 'ping') && typeof ev.ts === 'number') { rtt = performance.now() - ev.ts; renderConn(); }
+    if ((ev.t === 'pong' || ev.t === 'ping') && typeof ev.ts === 'number') {
+      pongAt = performance.now(); rtt = pongAt - ev.ts; setBlocked(ev.blk); renderConn();
+    }
     else if (ev.t === 'kicked') enterFatal('kicked');
     else if (ev.t === 'cursor' && Number.isFinite(ev.x) && Number.isFinite(ev.y)) onCursor(ev.x, ev.y);
     else if (ev.t === 'enc' && typeof ev.name === 'string') { hostEnc = ev.name.replace(/[^\w.-]/g, '').slice(0, 24); renderConn(); }
@@ -602,7 +697,7 @@ async function startWebRTC(my) {
   };
 
   await p.setLocalDescription(await p.createOffer());
-  await waitIce(p, 2500);
+  await waitIce(p, 2500, JSON.stringify((cfg && cfg.iceServers) || []).includes('"turn'));
   await deviceReady;
   if (my !== gen) throw new Error('stale');
   const r = await api('/api/offer', { json: { sdp: p.localDescription.sdp, type: p.localDescription.type, device: DEVICE }, timeout: 10000 });
@@ -630,11 +725,17 @@ async function startWebRTC(my) {
   });
   if (my !== gen) throw new Error('stale');
 
+  dropSpare();
+  useWebRTC(my, p);
+}
+// 連線可用了：開始顯示、量測、盯著斷線
+function useWebRTC(my, p) {
   mode = 'webrtc';
   vid.classList.add('active'); cv.classList.remove('active');
   showMsg(null);
   setConn('p2p', T.p2p);
   statsLoop(my, p);
+  healthLoop(my, p);
   configLoop(my);
   keepAwake();
 
@@ -1018,13 +1119,16 @@ function lost(my) {
 function scheduleRetry() {
   gen++;          // 讓進行中的迴圈全部停下
   closePc();
+  queue.length = 0;   // 沒送出去的舊操作不要在重連後才執行
+  setBlocked('');
   mode = 'retry';
   clearRetry();
   if (stopped) return;
   attempts++;
   if (attempts > MAX_ATTEMPTS) { giveUp(); return; }
   const base = Math.min(30000, 1000 * 2 ** (attempts - 1));
-  const delay = Math.round(base * (0.8 + Math.random() * 0.4));
+  // 用到一半斷線：第一次馬上重連
+  const delay = everConnected && attempts === 1 ? 100 : Math.round(base * (0.8 + Math.random() * 0.4));
   retryAt = Date.now() + delay;
   const tickDown = () => setConn('bad wait', T.retryIn(Math.max(1, Math.ceil((retryAt - Date.now()) / 1000)), attempts, MAX_ATTEMPTS));
   tickDown();
@@ -1034,6 +1138,7 @@ function scheduleRetry() {
 function giveUp() {
   clearRetry();
   stopped = true;  // 閘門顯示期間不自動重連 (bfcache 還原/點狀態列)；「立即重試」會呼叫 resume()
+  dropSpare();
   setConn('bad', T.gate.unreachable[1]);
   showGate('unreachable');
   if (IN_APP && typeof window.Android.relaunch === 'function') {
@@ -1087,8 +1192,16 @@ function sendNow(batch) {
   if (mode !== 'fallback') return Promise.resolve();
   return api('/api/input', { json: batch, timeout: 10000 }).catch(() => {});
 }
+// 斷訊時不要把滑鼠移動一直往通道裡塞 (恢復後會慢慢重播)：先留在 queue 合併，通道清空再送
+const DC_HOLD = 2048;
+let pumpTimer = null;
 async function pump() {
-  if (sending) return; sending = true;
+  if (sending) return;
+  if (queue.length && dc && dc.readyState === 'open' && dc.bufferedAmount > DC_HOLD) {
+    if (!pumpTimer) pumpTimer = setTimeout(() => { pumpTimer = null; pump(); }, 30);
+    return;
+  }
+  sending = true;
   try { while (queue.length) await sendNow(queue.splice(0, queue.length)); }
   finally { sending = false; }
 }

@@ -84,9 +84,13 @@ class FakeController:
         self.released = 0
         self.release_owners = []
         self.cursor_pos = (0.25, 0.75)
+        self.block = None
 
     def cursor(self):
         return self.cursor_pos
+
+    def input_block(self):
+        return self.block
 
     def handle(self, ev, owner=None):
         self.events.append(ev)

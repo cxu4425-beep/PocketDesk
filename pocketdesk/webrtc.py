@@ -18,6 +18,7 @@ from aiortc.codecs import h264, vpx
 from aiortc.mediastreams import MediaStreamError
 
 from . import h264 as pdh264
+from . import rtcnet
 from .h264 import ENCODER_ORDER, SOFTWARE, VBV_SECONDS, _encoder_options, _open_codec, _probe  # noqa: F401
 
 log = logging.getLogger(__name__)
@@ -199,6 +200,9 @@ BITRATE_DOWN = 0.15
 BITRATE_UP = 0.30
 BITRATE_UP_INTERVAL = 5.0
 BITRATE_MIN_INTERVAL = 1.0
+SKIP_DEBT = 0.25       # 秒；編出來的資料超出目標位元率這麼多時先跳格 (畫面太複雜，編碼器壓不到目標)
+SKIP_DRAIN = 1.25      # 欠的量用目標位元率的幾倍來還 (網路通常還有一點餘裕)
+SKIP_DEBT_MAX = 0.6    # 最多記這麼多：再慢也維持每秒幾格
 LEVEL42 = "42e02a"     # constrained baseline level 4.2 (1080p60)
 
 _enc_lock = threading.Lock()
@@ -214,7 +218,11 @@ class FastH264Encoder(h264.H264Encoder):
         self._name: str | None = None
         self._fps = 0
         self._bitrate = 0
+        self._open_br = 0            # 開啟時的位元率 (VBV 緩衝以它為準，開啟後改不了)
         self._rate_at = 0.0          # 上次套用位元率的時間 (monotonic)
+        self._debt = 0.0             # 超出目標位元率的資料量 (秒)
+        self._debt_at = 0.0
+        self._key_due = False        # 跳過的那一格原本要出關鍵格
 
     def _reset(self) -> None:
         self.buffer_data = b""
@@ -224,7 +232,17 @@ class FastH264Encoder(h264.H264Encoder):
     def _retarget(self, target: int, now: float) -> bool:
         return _bitrate_due(self._bitrate, target, now - self._rate_at)
 
+    def _skip(self, now: float) -> bool:
+        """這一格要不要跳過 (不編碼，參考畫面不受影響)。網路變慢時寧可少幾格，也不要塞到整個凍結。"""
+        self._debt = max(0.0, self._debt - (now - self._debt_at) * SKIP_DRAIN)
+        self._debt_at = now
+        return self._debt > SKIP_DEBT
+
     def _encode_frame(self, frame: av.VideoFrame, force_keyframe: bool):
+        force_keyframe = self._key_due = force_keyframe or self._key_due
+        if self._skip(time.monotonic()):
+            return
+        self._key_due = False
         try:
             data = self._encode_raw(frame, force_keyframe)
         except Exception as e:
@@ -235,6 +253,7 @@ class FastH264Encoder(h264.H264Encoder):
             self._reset()
             data = self._encode_raw(frame, True)
         if data:
+            self._debt = min(SKIP_DEBT_MAX, self._debt + len(data) * 8 / max(1, self.target_bitrate))
             yield from self._split_bitstream(data)
 
     def _encode_raw(self, frame: av.VideoFrame, force_keyframe: bool) -> bytes:
@@ -247,14 +266,18 @@ class FastH264Encoder(h264.H264Encoder):
                     or frame.height != self.codec.height or fps != self._fps):
                 self._reset()
             elif self._retarget(target, now):
-                if self._name in _DYNAMIC_BITRATE:
+                if (self._name in _DYNAMIC_BITRATE and self._open_br * pdh264.STREAM_REOPEN_BELOW <= target
+                        <= self._open_br * pdh264.NVENC_DYNAMIC_UP):
                     self.codec.bit_rate = target     # 不重開 context (仍會出一個關鍵格)
                     self._bitrate, self._rate_at = target, now
                 else:
                     self._reset()
         if self.codec is None:
             self._name, self._fps, self._bitrate, self._rate_at = name, fps, target, now
-            self.codec = _open_codec(name, frame.width, frame.height, target, fps)
+            self._open_br = target           # 降很多就重開：不然關鍵格仍是舊位元率的大小，會塞爆變慢的網路
+            # 遺失靠重傳、PLI 和用戶端的 refresh 補，不用每 2 秒一個關鍵格 (網路慢時很佔頻寬)
+            self.codec = _open_codec(name, frame.width, frame.height, target, fps,
+                                     gop=fps * pdh264.STREAM_GOP_SECONDS)
             force_keyframe = True
         # 強制完整畫面 (PLI/新連線)；其他時候交給編碼器決定
         frame.pict_type = av.video.frame.PictureType.I if force_keyframe else av.video.frame.PictureType.NONE
@@ -333,6 +356,7 @@ def tune_ice(timeout: float = ICE_GATHER_TIMEOUT) -> None:
     """aioice 收集候選位址時，每張網卡的 STUN/TURN 回應最多等 5 秒；虛擬網卡 (Hyper-V、VMware、VPN)
     永遠等不到，每次交握都白等 5 秒。縮短為 3 秒 (正常網卡的 STUN/TURN 回應通常不到 0.5 秒)。只套用一次。"""
     global _ice_tuned
+    rtcnet.install()           # 掉封包、頻寬變化、斷訊恢復 (行動網路)
     with _enc_lock:
         if _ice_tuned:
             return
@@ -394,6 +418,14 @@ def _rtc_ice(ice: list[dict]) -> list[RTCIceServer]:
         out.append(RTCIceServer(urls=s["urls"], username=s.get("username") or None,
                                 credential=s.get("credential") or None))
     return out
+
+
+def request_keyframe(pc) -> None:
+    """下一格出完整畫面。"""
+    for s in pc.getSenders():
+        fn = getattr(s, "_send_keyframe", None)
+        if s.kind == "video" and fn is not None:
+            fn()
 
 
 def has_audio(sdp: str) -> bool:

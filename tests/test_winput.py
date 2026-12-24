@@ -332,6 +332,48 @@ def test_release_all_by_owner(ctl, sent):
     assert ctl._held_buttons == set() and ctl._owners == {}
 
 
+def test_input_block(monkeypatch):
+    c = w.Controller(lambda: MON)
+    monkeypatch.setattr(w, "_secure_desktop", lambda: False)
+    monkeypatch.setattr(w, "_foreground_elevated", lambda: False)
+    assert c.input_block() is None
+    monkeypatch.setattr(w, "_foreground_elevated", lambda: True)
+    assert c.input_block() == "elevated"
+    monkeypatch.setattr(w, "_secure_desktop", lambda: True)
+    assert c.input_block() == "secure"
+
+
+def test_foreground_elevated_levels(monkeypatch):
+    """完整性等級比我們高、或連讀都不給讀 → 視為系統管理員視窗。"""
+    from types import SimpleNamespace
+
+    def pid(hwnd, ref):
+        ref._obj.value = 42
+        return 1
+    monkeypatch.setattr(w, "user32", SimpleNamespace(GetForegroundWindow=lambda: 7, GetWindowThreadProcessId=pid))
+    monkeypatch.setattr(w, "kernel32", SimpleNamespace(OpenProcess=lambda *a: "other", CloseHandle=lambda h: 1,
+                                                       GetCurrentProcess=lambda: "me"))
+    lv = {"me": 0x2000, "other": 0x2000}
+    monkeypatch.setattr(w, "_integrity", lambda h: lv[h])
+    assert w._foreground_elevated() is False
+    lv["other"] = 0x3000
+    assert w._foreground_elevated() is True
+    lv["other"] = None
+    assert w._foreground_elevated() is False
+
+    def denied(h):
+        if h == "other":
+            raise PermissionError
+        return 0x2000
+    monkeypatch.setattr(w, "_integrity", denied)
+    assert w._foreground_elevated() is True
+
+
+def test_input_block_real_call():
+    assert w.input_block() in (None, "secure", "elevated")
+    assert w._integrity(w.kernel32.GetCurrentProcess()) >= 0x1000
+
+
 def test_cursor_position(monkeypatch):
     """v2.5：游標在分享螢幕上的比例位置；在別的螢幕或讀不到時為 None。"""
     from types import SimpleNamespace

@@ -33,6 +33,7 @@ NOTIFY_DELAY = 2.0            # fallback 等 info (裝置名稱) 最多幾秒再
 KICK_TTL = 3600.0             # 被踢的 session id 記多久
 MAX_FALLBACK = 16
 MAX_WEBRTC = 8
+REFRESH_MIN = 0.5            # 秒；同一條連線的 refresh 最短間隔
 MAX_EVENTS = 200              # 一次最多處理幾個輸入事件
 MAX_DC_MESSAGE = 64 * 1024
 CLIPBOARD_MAX = 1024 * 1024
@@ -180,6 +181,8 @@ class Session:
     pc: object = None
     via: str = ""
     last_seen: float = field(default_factory=time.monotonic)
+    created: float = field(default_factory=time.monotonic)
+    refresh_at: float = 0.0   # 上次因 refresh 要求出關鍵格的時間
     channel: object = None
     notified: bool = False
     cid: str = ""             # MQTT 交握的客戶端 id (被踢時一併封鎖)
@@ -648,6 +651,7 @@ class Server:
         self.sessions: dict[str, Session] = {}
         self.limiter = security.RateLimiter()
         self.frame_timeout = FRAME_TIMEOUT
+        self._blocked = None          # 上次的 input_block() 結果 (變了才記日誌)
         self._kicked: dict[str, float] = {}       # session id -> 到期 (monotonic)
         self._kick_gen = 0                         # kick(None) 次數：協商中的 offer 完成時據此作廢
         self._pending_offers = 0                   # 正在協商中的 WebRTC (先佔名額)
@@ -885,7 +889,8 @@ class Server:
         sess = self.sessions.pop(sid, None)
         if sess is None:
             return
-        log.info("連線結束：%s %s", sess.device or "?", sess.ip)
+        log.info("連線結束：%s %s（%d 秒，%s）", sess.device or "?", sess.ip,
+                 time.monotonic() - sess.created, getattr(sess.pc, "connectionState", "") or sess.kind)
         st, sess.stream = sess.stream, None       # 拆掉 Session ↔ _Stream 的循環參考
         if st is not None:
             st.close()
@@ -930,7 +935,13 @@ class Server:
                 continue
             t = ev.get("t")
             if t == "ping":
-                replies.append({"t": "pong", "ts": ev.get("ts")})
+                pong = {"t": "pong", "ts": ev.get("ts")}
+                blk = self._input_block(allow)
+                if blk:
+                    pong["blk"] = blk                # v2.5.1：告訴觀看端現在為什麼不能操控
+                replies.append(pong)
+            elif t == "refresh":                     # v2.5.1：觀看端收到資料但解不出新畫面
+                self._refresh_video(sess)
             elif t == "audio":
                 if sess is None:
                     continue
@@ -971,6 +982,34 @@ class Server:
         if changed:
             self._sessions_changed()
         return replies
+
+    def _input_block(self, allow: bool) -> str:
+        """"secure" (UAC / 鎖定畫面)、"elevated" (前景視窗是系統管理員權限) 或 ""。"""
+        fn = getattr(self.controller, "input_block", None)
+        try:
+            kind = fn() if fn is not None else None
+        except Exception:
+            log.debug("檢查輸入限制失敗", exc_info=True)
+            return ""
+        if kind != self._blocked:
+            self._blocked = kind
+            log.info("電腦畫面狀態：%s", {"secure": "UAC 或鎖定畫面 (畫面停住、無法遙控)",
+                                          "elevated": "前景視窗以系統管理員身分執行 (無法遙控該視窗)"}.get(kind, "可以遙控"))
+        return kind if kind == "secure" or (kind and allow) else ""
+
+    @staticmethod
+    def _refresh_video(sess: Session | None):
+        now = time.monotonic()
+        if sess is None or sess.pc is None or now - sess.refresh_at < REFRESH_MIN:
+            return
+        sess.refresh_at = now
+        webrtc.request_keyframe(sess.pc)
+
+    async def _drop_replaced(self, sess: Session):
+        """同一支手機重新連上了：舊的那條已經沒用，別再對它送畫面 (否則要等約 30 秒才逾時)。"""
+        for s in list(self.sessions.values()):
+            if s is not sess and s.kind == "webrtc" and s.cid == sess.cid and s.created < sess.created:
+                await self._remove_session(s.id)
 
     async def _sweep_loop(self):
         while True:
@@ -1190,6 +1229,8 @@ class Server:
             state = pc.connectionState
             if state == "connected":
                 self._notify_connect(sess)
+                if sess.cid:
+                    await self._drop_replaced(sess)
             elif state in ("failed", "closed"):
                 await self._remove_session(sess.id)
 

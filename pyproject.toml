@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pocketdesk"
-version = "2.5.0"
+version = "2.5.1"
 description = "PocketDesk 隨身桌面：用手機或瀏覽器看、控制 Windows 電腦，也能在電腦上看、控制手機"
 readme = "README.md"
 license = "MIT"

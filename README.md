@@ -6,7 +6,7 @@
 > PocketDesk 和 Windows 內建的「遠端桌面連線」(RDP) 是不同的東西：它不需要 Windows 專業版、不會登出目前的使用者，
 > 你在手機上看到的就是電腦螢幕上正在顯示的畫面。
 
-版本：主機 2.5.0 ／ Android App 2.5.0（versionCode 9；需自行以 `android/build_apk.py` 建置簽章，見 [建置說明](docs/BUILDING.md)）　授權：[MIT](LICENSE)
+版本：主機 2.5.1 ／ Android App 2.5.1（versionCode 10；需自行以 `android/build_apk.py` 建置簽章，見 [建置說明](docs/BUILDING.md)）　授權：[MIT](LICENSE)
 
 ---
 

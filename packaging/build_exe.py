@@ -32,7 +32,7 @@ def version() -> str:
             return m.group(1)
     except OSError:
         pass
-    return "2.5.0"
+    return "2.5.1"
 
 
 def step(msg: str) -> None:

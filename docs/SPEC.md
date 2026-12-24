@@ -755,3 +755,16 @@ v2.2 讓備援改成 H.264 視訊串流 + WebSocket（同樣走通道或區網�
 - 雙指手勢先判斷 `pinch` / `scroll` / `pan`，放開前不改變。平移不可超出畫面。
 - 跟隨游標：觸控板移動後 16 ms 送 `{"t":"cursor"}`；`Controller.cursor()` 回傳比例位置。雙指縮放結束只試探、不移動畫面。
 - 主機 2.5.0；App 2.5.0 / versionCode 9。
+
+## 19. v2.5.1 增補契約：行動網路上的 WebRTC
+
+- `rtcnet.install()`（由 `webrtc.tune_ice()` 呼叫，只套用一次）替換 aiortc 1.15 / aioice 0.10 的內部函式；任何一項套用失敗只記警告。aiortc 升級時先跑 `tests/test_rtcnet.py`。
+  - RTP 重傳記錄 128 → 2048；重傳上限 = 位元率 50%（突發 48 KB）；補不回來 → 關鍵格（最短間隔 1 秒）。
+  - 目標位元率 = min(REMB, 掉包上限)。掉包率以 1 秒視窗統計：>10% 時上限 = 該視窗的位元率 × (1 − 0.5 × 掉包率)，<2% 時每秒 ×1.15。
+  - 影格封包以位元率的 2.5 倍為上限平均送出。
+  - SCTP 超過 0.35 秒沒收到資料時每 0.25 秒送一次 SACK，讓手機端立刻重送。
+  - 第一個 STUN 回應後最多再等 0.4 秒。
+- `FastH264Encoder`：目標低於開啟時 60% 就重開（VBV 才會跟著變小）；編出的資料超出目標 0.25 秒時跳格；GOP 10 秒。
+- 觀看端 `healthLoop`（每 250 ms）：2.5 秒沒收到影像資料 → 重連並保留舊連線（`spare`，舊連線先恢復就換回來）；有資料但 0.7 秒沒有新畫面 → `{"t":"refresh"}`；8 秒沒有 pong → 重連。
+- 同一個 `cid` 的新連線接通後，主機關閉它的舊連線。
+- `Controller.input_block()`：`"secure"`（OpenInputDesktop 被拒：UAC / 鎖定畫面）、`"elevated"`（前景視窗完整性等級較高，或權杖不給讀）、`None`。放在 pong 的 `blk`；`allow_control=false` 時不回 `elevated`。

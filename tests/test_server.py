@@ -380,6 +380,52 @@ async def test_offer_datachannel(make_client, env):
     assert pc.closed
 
 
+async def test_pong_reports_input_block(make_client, env):
+    """v2.5.1：UAC / 鎖定畫面、系統管理員視窗 → 告訴觀看端為什麼不能操控。"""
+    c = await make_client(local=False)
+    await c.post("/api/offer", json={"sdp": "v=0", "type": "offer"}, headers=env.h())
+    ch = FakeChannel()
+    await env.pcs[-1].emit("datachannel", ch)
+
+    async def ping():
+        await ch.emit("message", json.dumps([{"t": "ping", "ts": 1}]))
+        return json.loads(ch.sent[-1]).get("blk")
+    assert await ping() is None
+    for kind in ("secure", "elevated"):
+        env.controller.block = kind
+        assert await ping() == kind
+    env.store.update(allow_control=False)
+    assert await ping() is None                     # 本來就只能看：不用提示系統管理員視窗
+    env.controller.block = "secure"
+    assert await ping() == "secure"                 # 但畫面會停住，還是要說
+
+
+async def test_refresh_requests_keyframe(make_client, env, monkeypatch):
+    calls = []
+    monkeypatch.setattr(srv.webrtc, "request_keyframe", calls.append, raising=False)
+    c = await make_client(local=False)
+    await c.post("/api/offer", json={"sdp": "v=0", "type": "offer"}, headers=env.h())
+    ch = FakeChannel()
+    await env.pcs[-1].emit("datachannel", ch)
+    for _ in range(3):                              # 太密集只算一次
+        await ch.emit("message", json.dumps([{"t": "refresh"}]))
+    assert calls == [env.pcs[-1]] and env.controller.events == []
+
+
+async def test_reconnect_drops_replaced_session(env, make_client):
+    """同一支手機 (cid) 重新連上：舊連線馬上關掉；別人的不動。"""
+    await make_client(local=False)
+    s = env.server
+    ids = [(await s.handle_offer("v=0", "p", cid=cid))["session"] for cid in ("aa", "bb", "aa")]
+    old, other, new = env.pcs[-3:]
+    await old.set_state("connected")
+    await other.set_state("connected")
+    assert len(s.sessions) == 3
+    await new.set_state("connected")
+    assert ids[0] not in s.sessions and old.closed
+    assert ids[1] in s.sessions and ids[2] in s.sessions
+
+
 async def test_offer_errors(make_client, env, monkeypatch):
     c = await make_client(local=False)
     for bad in ({"sdp": "v=0", "type": "answer"}, {"type": "offer"}, {"sdp": "bad", "type": "offer"}, []):

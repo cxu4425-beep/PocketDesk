@@ -2,7 +2,7 @@
 不用 Android Studio / Gradle，直接用 Android SDK 工具編譯 APK。
 
 需求: JDK (javac/keytool) + Android SDK 的 build-tools 與 platforms
-用法: python build_apk.py [--version-code 9] [--version-name 2.5.0]
+用法: python build_apk.py [--version-code 10] [--version-name 2.5.1]
       → 產生 <repo>/dist/PocketDesk-<版本>.apk
 簽章金鑰: 環境變數 PD_KEYSTORE (預設 %LOCALAPPDATA%/PocketDesk-signing/release.keystore，
           不放在專案資料夾：專案在共用磁碟上，任何能讀的人都能拿它簽出「更新版」)
@@ -31,7 +31,7 @@ DEFAULT_KEYSTORE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expand
 LEGACY_PASSWORDS = {"screenshare"}   # 舊版寫在原始碼裡的密碼，等於公開
 KS_PASS = ""
 MIN_SDK, TARGET_SDK = "26", "35"
-VERSION_CODE, VERSION_NAME = "9", "2.5.0"
+VERSION_CODE, VERSION_NAME = "10", "2.5.1"
 
 
 def find_sdk():

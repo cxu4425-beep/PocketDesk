@@ -127,6 +127,31 @@ user32.CreateWindowExW.restype = wintypes.HWND
 user32.DestroyWindow.argtypes = [wintypes.HWND]
 user32.DestroyWindow.restype = wintypes.BOOL
 
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+user32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+user32.OpenInputDesktop.restype = wintypes.HANDLE
+user32.CloseDesktop.argtypes = [wintypes.HANDLE]
+user32.CloseDesktop.restype = wintypes.BOOL
+user32.GetForegroundWindow.argtypes = []
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.GetCurrentProcess.argtypes = []
+kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CloseHandle.restype = wintypes.BOOL
+advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+advapi32.OpenProcessToken.restype = wintypes.BOOL
+advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD,
+                                         ctypes.POINTER(wintypes.DWORD)]
+advapi32.GetTokenInformation.restype = wintypes.BOOL
+advapi32.GetSidSubAuthorityCount.argtypes = [wintypes.LPVOID]
+advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+advapi32.GetSidSubAuthority.argtypes = [wintypes.LPVOID, wintypes.DWORD]
+advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
+
 kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
 kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
 kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
@@ -281,6 +306,66 @@ class _Invalid(Exception):
 # ---------------------------------------------------------------- Controller
 
 
+# ---------------------------------------------------------------- 現在能不能遙控
+
+ERROR_ACCESS_DENIED = 5
+DESKTOP_READOBJECTS = 0x0001
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TOKEN_QUERY = 0x0008
+TOKEN_INTEGRITY_LEVEL = 25
+
+
+def _secure_desktop() -> bool:
+    """輸入桌面是不是切到 UAC / 鎖定畫面 (一般權限的程式打不開它)。"""
+    h = user32.OpenInputDesktop(0, False, DESKTOP_READOBJECTS)
+    if h:
+        user32.CloseDesktop(h)
+        return False
+    return ctypes.get_last_error() == ERROR_ACCESS_DENIED
+
+
+def _integrity(process) -> int | None:
+    """行程的完整性等級 (一般 0x2000、系統管理員 0x3000)；沒有權限讀取時丟 PermissionError。"""
+    tok = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(process, TOKEN_QUERY, ctypes.byref(tok)):
+        if ctypes.get_last_error() == ERROR_ACCESS_DENIED:
+            raise PermissionError
+        return None
+    try:
+        buf, n = ctypes.create_string_buffer(128), wintypes.DWORD()
+        if not advapi32.GetTokenInformation(tok, TOKEN_INTEGRITY_LEVEL, buf, len(buf), ctypes.byref(n)):
+            return None
+        sid = ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0]      # TOKEN_MANDATORY_LABEL.Label.Sid
+        return advapi32.GetSidSubAuthority(sid, advapi32.GetSidSubAuthorityCount(sid)[0] - 1)[0]
+    finally:
+        kernel32.CloseHandle(tok)
+
+
+def _foreground_elevated() -> bool:
+    """前景視窗的權限比我們高：Windows (UIPI) 會默默丟掉我們送的輸入。"""
+    hwnd = user32.GetForegroundWindow()
+    pid = wintypes.DWORD()
+    if not hwnd or not user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
+        return False
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not h:
+        return False
+    try:
+        mine = _integrity(kernel32.GetCurrentProcess())
+        theirs = _integrity(h)
+        return mine is not None and theirs is not None and theirs > mine
+    except PermissionError:
+        return True
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def input_block() -> str | None:
+    if _secure_desktop():
+        return "secure"
+    return "elevated" if _foreground_elevated() else None
+
+
 class Controller:
     """把手機送來的事件轉成 Win32 輸入。每個事件都重新讀取目前螢幕。"""
 
@@ -346,6 +431,10 @@ class Controller:
                     _send(inputs)
         except Exception:
             log.debug("release_all 失敗", exc_info=True)
+
+    def input_block(self) -> str | None:
+        """現在為什麼不能遙控："secure" = UAC / 鎖定畫面，"elevated" = 前景視窗權限比我們高，None = 可以。"""
+        return input_block()
 
     def cursor(self) -> tuple[float, float] | None:
         """游標在目前分享螢幕上的位置 (0..1)；不在這個螢幕上或讀不到時為 None。"""
